@@ -77,11 +77,10 @@ def check(name: str = Query(min_length=1, max_length=120), db: Session = Depends
     )
 
 
-@router.post("/ingredients/parse", response_model=list[ParsedLineOut])
-def parse(body: ParseIn, db: Session = Depends(get_db)):
-    """Parse pasted ingredient lines and resolve each to a known ingredient where possible."""
+def resolve_lines(db: Session, raw_lines: list[str]) -> list[ParsedLineOut]:
+    """Parse ingredient lines and match each to a known ingredient where possible."""
     out = []
-    for raw in body.text.splitlines():
+    for raw in raw_lines:
         if not raw.strip():
             continue
         p = parse_line(raw)
@@ -96,6 +95,12 @@ def parse(body: ParseIn, db: Session = Depends(get_db)):
             suggestions=[] if exact or not p.name else [_suggestion(m) for m in matcher.did_you_mean(db, p.name)],
         ))
     return out
+
+
+@router.post("/ingredients/parse", response_model=list[ParsedLineOut])
+def parse(body: ParseIn, db: Session = Depends(get_db)):
+    """Parse pasted ingredient lines and resolve each to a known ingredient where possible."""
+    return resolve_lines(db, body.text.splitlines())
 
 
 @router.get("/ingredients", response_model=list[IngredientDetail])

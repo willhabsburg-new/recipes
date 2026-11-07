@@ -217,3 +217,47 @@ class SearchResult(BaseModel):
 class UnitsOut(BaseModel):
     units: list[str]
     categories: list[str]
+
+
+class PhotoUrlIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
+# --- importing ---
+
+class ImportUrlIn(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+
+
+class ImportTextIn(BaseModel):
+    text: str = Field(min_length=1, max_length=100_000)
+
+
+class ImportDraftOut(BaseModel):
+    """A recipe read from a page or document, for the editor to review before saving."""
+    title: str
+    description: str
+    servings: int | None
+    prep_minutes: int | None
+    cook_minutes: int | None
+    instructions: str
+    tags: list[str]
+    source_url: str | None
+    image_url: str | None
+    lines: list[ParsedLineOut]
+    method: str
+    engine: str | None = None
+    warnings: list[str]
+
+
+class AiEngineStatus(BaseModel):
+    name: str
+    available: bool
+
+
+class ImportStatus(BaseModel):
+    ai_available: bool
+    # the engine that would be used right now (the first one answering), if any
+    ai_model: str | None
+    # every configured engine, in the order they're tried
+    engines: list[AiEngineStatus] = []

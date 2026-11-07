@@ -22,7 +22,7 @@ _DESCRIPTORS = {
     "room-temperature", "cold", "warm", "hot", "boneless", "skinless", "zested", "juiced", "torn",
 }
 
-_QTY = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d*\.\d+|\d+(?:\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])"
+_QTY = r"(?:\d+-\d+/\d+|\d+\s+\d+/\d+|\d+/\d+|\d*\.\d+|\d+(?:\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])"
 _QTY_RE = re.compile(rf"^\s*(?P<qty>{_QTY})(?:\s*(?:-|–|to)\s*(?P<qty2>{_QTY}))?\s*")
 
 
@@ -51,6 +51,7 @@ def parse_quantity(s: str) -> float | None:
             s = s.replace(ch, "").strip()
     if not s:
         return total
+    s = re.sub(r"^(\d+)-(\d+/\d+)$", r"\1 \2", s)  # "1-1/2" is how many recipes write 1½
     parts = s.split()
     for part in parts:
         if "/" in part:

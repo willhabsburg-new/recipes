@@ -21,6 +21,13 @@ def test_check_offers_did_you_mean(client):
     assert r["suggestions"][0]["ingredient"]["name"] == "broccoli"
 
 
+def test_did_you_mean_finds_ingredient_inside_longer_name(client):
+    r = client.get("/api/ingredients/check", params={"name": "bacon strips"}).json()
+    assert r["suggestions"][0]["ingredient"]["name"] == "bacon"
+    r = client.get("/api/ingredients/check", params={"name": "thick cut smoked bacon"}).json()
+    assert "bacon" in [s["ingredient"]["name"] for s in r["suggestions"]]
+
+
 def test_create_returns_existing_for_known_name(client):
     r = client.post("/api/ingredients", json={"name": "Tomatoes"})
     assert r.status_code == 200

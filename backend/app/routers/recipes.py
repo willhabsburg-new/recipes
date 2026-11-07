@@ -10,9 +10,10 @@ from ..auth import current_user
 from ..config import Settings, app_settings
 from ..db import get_db
 from ..models import Ingredient, Recipe, RecipeIngredient, Tag, User, recipe_tags, utcnow
-from ..schemas import RecipeIn, RecipeOut, RecipeSummary, TagOut
+from ..schemas import PhotoUrlIn, RecipeIn, RecipeOut, RecipeSummary, TagOut
 from ..seed.units import UNITS
 from ..services import fts
+from ..services.importer.fetch import FetchError, fetch
 
 router = APIRouter(tags=["recipes"], dependencies=[Depends(current_user)])
 
@@ -163,14 +164,10 @@ def delete_recipe(recipe_id: int, db: Session = Depends(get_db), settings: Setti
         (settings.photos_dir / photo).unlink(missing_ok=True)
 
 
-@router.post("/recipes/{recipe_id}/photo", response_model=RecipeOut)
-async def upload_photo(recipe_id: int, file: UploadFile, db: Session = Depends(get_db),
-                       settings: Settings = Depends(app_settings)):
-    recipe = _load(db, recipe_id)
-    ext = PHOTO_TYPES.get(file.content_type or "")
+def _save_photo(db: Session, recipe: Recipe, data: bytes, content_type: str, settings: Settings) -> RecipeOut:
+    ext = PHOTO_TYPES.get(content_type.split(";")[0].strip().lower())
     if not ext:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Photos must be JPEG, PNG, WebP or GIF")
-    data = await file.read(MAX_PHOTO_BYTES + 1)
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Photo is larger than 15 MB")
     settings.photos_dir.mkdir(parents=True, exist_ok=True)
@@ -182,6 +179,26 @@ async def upload_photo(recipe_id: int, file: UploadFile, db: Session = Depends(g
     if old:
         (settings.photos_dir / old).unlink(missing_ok=True)
     return detail(recipe)
+
+
+@router.post("/recipes/{recipe_id}/photo", response_model=RecipeOut)
+async def upload_photo(recipe_id: int, file: UploadFile, db: Session = Depends(get_db),
+                       settings: Settings = Depends(app_settings)):
+    recipe = _load(db, recipe_id)
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    return _save_photo(db, recipe, data, file.content_type or "", settings)
+
+
+@router.post("/recipes/{recipe_id}/photo-url", response_model=RecipeOut)
+def photo_from_url(recipe_id: int, body: PhotoUrlIn, db: Session = Depends(get_db),
+                   settings: Settings = Depends(app_settings)):
+    """Download a photo from the web (e.g. the picture on an imported recipe page)."""
+    recipe = _load(db, recipe_id)
+    try:
+        data, content_type, _ = fetch(body.url, max_bytes=MAX_PHOTO_BYTES)
+    except FetchError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from None
+    return _save_photo(db, recipe, data, content_type, settings)
 
 
 @router.delete("/recipes/{recipe_id}/photo", response_model=RecipeOut)

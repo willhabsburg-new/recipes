@@ -1,8 +1,10 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import Request
+
+from .services.importer.ai import AiSettings
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PROJECT_DIR = BACKEND_DIR.parent
@@ -15,6 +17,7 @@ class Settings:
     frontend_dist: Path
     cookie_secure: bool
     session_days: int = 90
+    ai: AiSettings = field(default_factory=AiSettings.from_env)
 
     @property
     def photos_dir(self) -> Path:

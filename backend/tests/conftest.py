@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.services.importer.ai import AiSettings, Backend
 from app.main import create_app
 
 ADMIN = {"name": "Admin", "email": "admin@home", "password": "password123"}
@@ -10,7 +11,12 @@ ADMIN = {"name": "Admin", "email": "admin@home", "password": "password123"}
 @pytest.fixture
 def settings(tmp_path):
     return Settings(data_dir=tmp_path, database_url=f"sqlite:///{tmp_path / 'test.db'}",
-                    frontend_dist=tmp_path / "no-dist", cookie_secure=False)
+                    frontend_dist=tmp_path / "no-dist", cookie_secure=False,
+                    # nothing listens on port 9, so the AI helper reads as unavailable unless a test fakes it
+                    ai=AiSettings((
+                        Backend("llamacpp", "http://127.0.0.1:9", timeout=5),
+                        Backend("ollama", "http://127.0.0.1:9", model="test-model", timeout=5),
+                    )))
 
 
 @pytest.fixture

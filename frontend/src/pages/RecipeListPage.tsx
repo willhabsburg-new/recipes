@@ -37,6 +37,9 @@ export function RecipeListPage() {
   return (
     <div>
       <PageHeader title="Recipes">
+        <Link to="/recipes/import">
+          <Button icon="external">Import</Button>
+        </Link>
         <Link to="/recipes/new" className="hidden md:block">
           <Button variant="primary" icon="plus">New recipe</Button>
         </Link>

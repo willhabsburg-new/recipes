@@ -3,10 +3,15 @@ PY := $(VENV)/bin/python
 HOST ?= 127.0.0.1
 PORT ?= 8000
 
-.PHONY: install dev dev-api dev-web build test test-api test-web run backup icons
+.PHONY: install install-prod dev dev-api dev-web build test test-api test-web run backup icons
 
 install: $(VENV)
-	$(VENV)/bin/pip install -q -e "backend[dev]"
+	$(VENV)/bin/pip install -q -r backend/requirements-dev.txt
+	cd frontend && npm install
+
+# Servers only need the runtime packages
+install-prod: $(VENV)
+	$(VENV)/bin/pip install -q -r backend/requirements.txt
 	cd frontend && npm install
 
 $(VENV):

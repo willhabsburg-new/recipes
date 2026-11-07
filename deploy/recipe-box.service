@@ -1,16 +1,37 @@
-# Copy to /etc/systemd/system/recipe-box.service, adjust User and paths, then:
+# Copy to /etc/systemd/system/recipe-box.service and edit the lines marked EDIT, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now recipe-box
 [Unit]
 Description=Will's Recipes
 After=network.target
 
 [Service]
+# EDIT: the account that owns the checkout
 User=will
+# EDIT: where the project lives
 WorkingDirectory=/home/will/code/recipe/backend
-# Served through `tailscale serve` (HTTPS), so the session cookie can be Secure.
-# Set to false if you open it over plain http on the LAN instead.
-Environment=RECIPE_COOKIE_SECURE=true
-ExecStart=/home/will/code/recipe/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers
+
+# EDIT: the port to serve on
+Environment=RECIPE_PORT=8000
+# 127.0.0.1 = only reachable through a proxy on this machine (Tailscale serve, Caddy).
+# 0.0.0.0   = reachable directly from other machines on the network.
+Environment=RECIPE_HOST=0.0.0.0
+# true when people reach it over HTTPS (Tailscale serve, Caddy); false for plain http://
+Environment=RECIPE_COOKIE_SECURE=false
+
+# AI helper for importing messy PDFs and Word files (see README, "Importing recipes").
+# Engines are tried in order: llama.cpp (if a URL is set), then Ollama. The first that answers is used.
+#
+# 1. llama.cpp on a faster machine, e.g. a PC with a GPU. Leave the URL empty (or delete the line)
+#    to skip it. If that machine is off or asleep, imports move on to Ollama after ~3 seconds.
+Environment=RECIPE_LLAMACPP_URL=http://WillPC:8080
+#Environment=RECIPE_LLAMACPP_API_KEY=the-key-given-to-llama-server
+# 2. Ollama on this server. Unloaded right after each import, so it uses no memory between
+#    imports. RECIPE_OLLAMA_MODEL=off turns it off.
+Environment=RECIPE_OLLAMA_URL=http://127.0.0.1:11434
+Environment=RECIPE_OLLAMA_MODEL=qwen2.5:3b
+
+# EDIT: the path at the start must match WorkingDirectory
+ExecStart=/home/will/code/recipe/backend/.venv/bin/uvicorn app.main:app --host ${RECIPE_HOST} --port ${RECIPE_PORT} --proxy-headers
 Restart=on-failure
 
 [Install]

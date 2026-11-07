@@ -4,6 +4,7 @@ import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./api/hooks";
 import { Icon, type IconName } from "./components/Icon";
 import { cx, ErrorNote, Loading } from "./components/ui";
+import { ImportPage } from "./pages/ImportPage";
 import { IngredientsPage } from "./pages/IngredientsPage";
 import { LoginPage, SetupPage } from "./pages/LoginPage";
 import { RecipeListPage } from "./pages/RecipeListPage";
@@ -71,6 +72,7 @@ export default function App() {
             <Route path="/" element={<SearchPage />} />
             <Route path="/recipes" element={<RecipeListPage />} />
             <Route path="/recipes/new" element={<RecipeEditPage />} />
+            <Route path="/recipes/import" element={<ImportPage />} />
             <Route path="/recipes/:id" element={<RecipeViewPage />} />
             <Route path="/recipes/:id/edit" element={<RecipeEditPage />} />
             <Route path="/ingredients" element={<IngredientsPage />} />

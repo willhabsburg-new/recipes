@@ -28,7 +28,7 @@ class IngredientInfo:
 class Match:
     ingredient: IngredientInfo
     matched: str  # the canonical name or alias that matched
-    kind: str  # "exact" | "prefix" | "fuzzy"
+    kind: str  # "exact" | "prefix" | "fuzzy" | "partial"
     score: float
 
 
@@ -127,6 +127,14 @@ class Matcher:
             ing_id = self._key_owner[idx]
             if ing_id not in best or score > best[ing_id].score:
                 best[ing_id] = Match(self._ingredients[ing_id], key, "fuzzy", score)
+        # a known ingredient inside a longer name: "bacon strips" -> bacon
+        words = q.split()
+        for size in range(len(words) - 1, 0, -1):
+            for i in range(len(words) - size + 1):
+                ing_id = self._exact.get(" ".join(words[i : i + size]))
+                if ing_id is not None and ing_id not in best:
+                    best[ing_id] = Match(self._ingredients[ing_id], " ".join(words[i : i + size]), "partial",
+                                         DID_YOU_MEAN_CUTOFF - 1)
         return sorted(best.values(), key=lambda m: -m.score)[:limit]
 
     def duplicates(self, db: Session, cutoff: float = DUPLICATE_CUTOFF) -> list[tuple[IngredientInfo, IngredientInfo, float]]:

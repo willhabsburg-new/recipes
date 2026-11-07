@@ -1,0 +1,75 @@
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from ..auth import current_user
+from ..config import Settings, app_settings
+from ..db import get_db
+from ..schemas import AiEngineStatus, ImportDraftOut, ImportStatus, ImportTextIn, ImportUrlIn
+from ..services.importer.ai import available
+from ..services.importer.draft import RecipeDraft
+from ..services.importer.fetch import FetchError
+from ..services.importer.pipeline import ImportFailed, from_file, from_text, from_url
+from .ingredients import resolve_lines
+
+router = APIRouter(tags=["import"], dependencies=[Depends(current_user)])
+
+MAX_FILE_BYTES = 25 * 1024 * 1024
+
+
+def _out(db: Session, draft: RecipeDraft) -> ImportDraftOut:
+    return ImportDraftOut(
+        title=draft.title[:200],
+        description=draft.description,
+        servings=draft.servings,
+        prep_minutes=draft.prep_minutes,
+        cook_minutes=draft.cook_minutes,
+        instructions=draft.instructions_markdown(),
+        tags=draft.tags,
+        source_url=draft.source_url,
+        image_url=draft.image_url,
+        lines=resolve_lines(db, draft.ingredients),
+        method=draft.method,
+        engine=draft.engine,
+        warnings=draft.warnings,
+    )
+
+
+def _fail(e: Exception) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e))
+
+
+@router.get("/import/status", response_model=ImportStatus)
+def import_status(settings: Settings = Depends(app_settings)):
+    up = available(settings.ai)
+    return ImportStatus(
+        ai_available=bool(up),
+        ai_model=up[0].label if up else None,
+        engines=[AiEngineStatus(name=b.label, available=b in up) for b in settings.ai.backends],
+    )
+
+
+@router.post("/import/url", response_model=ImportDraftOut)
+def import_url(body: ImportUrlIn, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
+    try:
+        return _out(db, from_url(body.url, settings.ai))
+    except (ImportFailed, FetchError) as e:
+        raise _fail(e) from None
+
+
+@router.post("/import/file", response_model=ImportDraftOut)
+async def import_file(file: UploadFile, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
+    data = await file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That file is larger than 25 MB")
+    try:
+        return _out(db, from_file(file.filename or "", data, settings.ai))
+    except ImportFailed as e:
+        raise _fail(e) from None
+
+
+@router.post("/import/text", response_model=ImportDraftOut)
+def import_text(body: ImportTextIn, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
+    try:
+        return _out(db, from_text(body.text, settings.ai))
+    except ImportFailed as e:
+        raise _fail(e) from None

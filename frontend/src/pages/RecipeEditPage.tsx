@@ -17,11 +17,11 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, del, get, post, put } from "../api/client";
 import { useUnits } from "../api/hooks";
-import type { Ingredient, ParsedLine, Recipe, RecipeInput } from "../api/types";
+import type { ImportDraft, Ingredient, ParsedLine, Recipe, RecipeInput } from "../api/types";
 import { Icon } from "../components/Icon";
 import { IngredientInput } from "../components/IngredientInput";
 import { Button, Card, cx, ErrorNote, Field, IconButton, Input, Loading, PageHeader, Select, Textarea } from "../components/ui";
@@ -49,6 +49,22 @@ const newRow = (init: Partial<Row> = {}): Row => ({
   ...init,
 });
 
+const rowFromParsed = (p: ParsedLine): Row =>
+  newRow({
+    ingredient: p.ingredient,
+    text: p.ingredient ? "" : p.name,
+    quantity: formatQuantity(p.quantity),
+    unit: p.unit ?? "",
+    note: p.note,
+    optional: p.optional,
+  });
+
+const IMPORT_METHOD: Record<ImportDraft["method"], string> = {
+  structured: "Read from the recipe data on the page.",
+  headings: "Read from the document's headings.",
+  ai: "Read by the AI helper. Check it against the original before saving.",
+};
+
 const isBlank = (r: Row) => !r.ingredient && !r.text.trim() && !r.quantity.trim() && !r.note.trim();
 
 /** Phone photos are huge; shrink to something sensible before upload. */
@@ -74,22 +90,28 @@ export function RecipeEditPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const units = useUnits();
+  // a recipe handed over by the Import page, to review before saving
+  const location = useLocation();
+  const draft = editing ? undefined : (location.state as { draft?: ImportDraft } | null)?.draft;
   const existing = useQuery({
     queryKey: ["recipe", id],
     queryFn: () => get<Recipe>(`/recipes/${id}`),
     enabled: editing,
   });
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [servings, setServings] = useState("");
-  const [prep, setPrep] = useState("");
-  const [cook, setCook] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [tags, setTags] = useState("");
-  const [rows, setRows] = useState<Row[]>(() => [newRow(), newRow(), newRow()]);
+  const [title, setTitle] = useState(draft?.title ?? "");
+  const [description, setDescription] = useState(draft?.description ?? "");
+  const [instructions, setInstructions] = useState(draft?.instructions ?? "");
+  const [servings, setServings] = useState(draft?.servings ? String(draft.servings) : "");
+  const [prep, setPrep] = useState(draft?.prep_minutes ? String(draft.prep_minutes) : "");
+  const [cook, setCook] = useState(draft?.cook_minutes ? String(draft.cook_minutes) : "");
+  const [sourceUrl, setSourceUrl] = useState(draft?.source_url ?? "");
+  const [tags, setTags] = useState(draft?.tags.join(", ") ?? "");
+  const [rows, setRows] = useState<Row[]>(() =>
+    draft ? [...draft.lines.map(rowFromParsed), newRow()] : [newRow(), newRow(), newRow()],
+  );
   const [photo, setPhoto] = useState<File | null>(null);
+  const [importImage, setImportImage] = useState<string | null>(draft?.image_url ?? null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -153,17 +175,7 @@ export function RecipeEditPage() {
     setError(null);
     try {
       const parsed = await post<ParsedLine[]>("/ingredients/parse", { text: pasteText });
-      const added = parsed.map((p) =>
-        newRow({
-          ingredient: p.ingredient,
-          text: p.ingredient ? "" : p.name,
-          quantity: formatQuantity(p.quantity),
-          unit: p.unit ?? "",
-          note: p.note,
-          optional: p.optional,
-        }),
-      );
-      setRows((rs) => [...rs.filter((r) => !isBlank(r)), ...added, newRow()]);
+      setRows((rs) => [...rs.filter((r) => !isBlank(r)), ...parsed.map(rowFromParsed), newRow()]);
       setPasteText("");
       setPasteOpen(false);
     } catch (e) {
@@ -232,6 +244,12 @@ export function RecipeEditPage() {
         const blob = await shrinkImage(photo);
         form.append("file", blob, blob === photo ? photo.name : "photo.jpg");
         await api(`/recipes/${saved.id}/photo`, { method: "POST", body: form });
+      } else if (importImage) {
+        try {
+          await post(`/recipes/${saved.id}/photo-url`, { url: importImage });
+        } catch {
+          // the recipe itself is saved; a photo the site won't hand over isn't worth failing for
+        }
       }
       await qc.invalidateQueries({ queryKey: ["recipes"] });
       await qc.invalidateQueries({ queryKey: ["recipe", String(saved.id)] });
@@ -261,7 +279,8 @@ export function RecipeEditPage() {
   if (editing && existing.error) return <ErrorNote error={existing.error} />;
 
   const currentPhoto = !removePhoto && existing.data?.photo_url;
-  const previewUrl = photoPreview ?? (currentPhoto || null);
+  const previewUrl = photoPreview ?? (currentPhoto || importImage || null);
+  const unresolved = rows.filter((r) => !isBlank(r) && !r.ingredient).length;
 
   return (
     <form onSubmit={save} noValidate>
@@ -272,10 +291,36 @@ export function RecipeEditPage() {
       </PageHeader>
 
       <div className="space-y-5">
+        {draft ? (
+          <div className="rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
+            <p className="font-medium">
+              Imported{draft.source_url ? <> from <span className="break-all">{new URL(draft.source_url).hostname}</span></> : ""}.{" "}
+              <span className="font-normal text-muted">
+                {draft.method === "ai" && draft.engine
+                  ? `Read by the AI helper (${draft.engine}). Check it against the original before saving.`
+                  : IMPORT_METHOD[draft.method]}
+              </span>
+            </p>
+            {unresolved > 0 && (
+              <p className="mt-1 text-warn">
+                {unresolved} ingredient{unresolved === 1 ? " isn't" : "s aren't"} in your list yet. They're underlined below.
+              </p>
+            )}
+            {draft.warnings.map((w) => (
+              <p key={w} className="mt-1 text-warn">{w}</p>
+            ))}
+          </div>
+        ) : (
+          !editing && (
+            <Link to="/recipes/import" className="flex items-center gap-2 text-sm text-accent hover:underline">
+              <Icon name="external" className="size-4" /> Import from a web page, PDF or Word document instead
+            </Link>
+          )
+        )}
         <Card className="space-y-4 p-4">
           <Field label="Title">
             <Input value={title} onChange={(e) => setTitle(e.target.value)} spellCheck required
-              placeholder="Grandma's roasted broccoli" autoFocus={!editing} />
+              placeholder="Grandma's roasted broccoli" autoFocus={!editing && !draft} />
           </Field>
           <Field label="Short description">
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} spellCheck />
@@ -365,7 +410,7 @@ export function RecipeEditPage() {
                     onChange={(e) => { setPhoto(e.target.files?.[0] ?? null); setRemovePhoto(false); }} />
                 </label>
                 {previewUrl && (
-                  <Button variant="ghost" onClick={() => { setPhoto(null); setRemovePhoto(true); }}>Remove</Button>
+                  <Button variant="ghost" onClick={() => { setPhoto(null); setRemovePhoto(true); setImportImage(null); }}>Remove</Button>
                 )}
               </div>
             </div>

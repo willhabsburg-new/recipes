@@ -26,7 +26,7 @@ export interface IngredientDetail extends Ingredient {
 export interface Suggestion {
   ingredient: Ingredient;
   matched: string;
-  kind: "exact" | "prefix" | "fuzzy";
+  kind: "exact" | "prefix" | "fuzzy" | "partial";
   score: number;
 }
 
@@ -117,4 +117,29 @@ export interface SearchResult {
 export interface Units {
   units: string[];
   categories: string[];
+}
+
+export interface ImportDraft {
+  title: string;
+  description: string;
+  servings: number | null;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  instructions: string;
+  tags: string[];
+  source_url: string | null;
+  image_url: string | null;
+  lines: ParsedLine[];
+  method: "structured" | "headings" | "ai";
+  /** Which AI engine read it, e.g. "llama.cpp on WillPC". */
+  engine: string | null;
+  warnings: string[];
+}
+
+export interface ImportStatus {
+  ai_available: boolean;
+  /** The engine that would be used right now. */
+  ai_model: string | null;
+  /** Every configured engine, in the order they're tried. */
+  engines: { name: string; available: boolean }[];
 }

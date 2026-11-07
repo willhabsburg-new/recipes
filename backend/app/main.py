@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from .config import BACKEND_DIR, Settings, get_settings
 from .db import init_engine, session_factory
-from .routers import auth, ingredients, recipes, search
+from .routers import auth, imports, ingredients, recipes, search
 from .seed.seed import seed_ingredients
 from .services import fts
 from .services.matcher import matcher
@@ -41,7 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Will's Recipes", lifespan=lifespan)
     app.state.settings = settings
-    for r in (auth.router, ingredients.router, recipes.router, search.router):
+    for r in (auth.router, imports.router, ingredients.router, recipes.router, search.router):
         app.include_router(r, prefix="/api")
 
     dist = settings.frontend_dist

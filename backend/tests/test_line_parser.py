@@ -19,6 +19,7 @@ from app.services.line_parser import parse_line
     ("pinch of nutmeg", None, "pinch", "nutmeg", "", False),
     ("salt to taste", None, None, "salt", "to taste", False),
     ("- 1 cup milk", 1, "cup", "milk", "", False),
+    ("1-1/2 cups frozen peas", 1.5, "cup", "frozen peas", "", False),
 ])
 def test_parse_line(line, qty, unit, name, note, optional):
     p = parse_line(line)
