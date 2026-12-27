@@ -4,11 +4,16 @@ import json
 import httpx
 import pytest
 from docx import Document
+from PIL import Image
 
+from app.routers import imports as imports_router
 from app.services.importer import ai as ai_module
+from app.services.importer import ocr as ocr_module
+from app.services.importer import repair
 from app.services.importer import fetch as fetch_module
 from app.services.importer import pipeline
 from app.services.importer.ai import AiSettings, Backend
+from app.services.importer.draft import RecipeDraft
 from app.services.importer.fetch import FetchError
 from app.services.importer.structured import iso_minutes
 from app.services.importer.text import clean, metadata
@@ -278,8 +283,10 @@ def test_unsupported_and_empty_files(client):
 
 
 def test_ai_status(client, monkeypatch):
+    monkeypatch.setattr(imports_router, "ocr_available", lambda: False)
     assert client.get("/api/import/status").json() == {
         "ai_available": False,
+        "ocr_available": False,
         "ai_model": None,
         "engines": [
             {"name": "llama.cpp on 127.0.0.1", "available": False},
@@ -357,3 +364,120 @@ def test_photo_from_url(client, monkeypatch):
     monkeypatch.setattr(recipes_router, "fetch", lambda url, max_bytes: (b"<html>", "text/html", url))
     r = client.post(f"/api/recipes/{recipe['id']}/photo-url", json={"url": "https://example.com/page"})
     assert r.status_code == 415
+
+
+CARD_OCR = """Thai Stir Fry
+Serves 1.
+INGREDIENTS
+STIR FRY PEANUT SAUCE 1t maple syrup
+1/2ccookedbrownrice 2tpeanut butter 1T rice vinegar
+2c veggies 1/2t sesame oil 1t lime juice (optional)
+10jumbo shrimp 2t soy sauce 1t Sriracha (optional)
+DIRECTIONS
+1. Prepare brown rice according to package directions and measure it cooked.
+2. Stir fry the veggies with coconut oil spray until they are tender.
+TIPS: You can sub noodles for brown rice.
+"""
+
+
+def picture_bytes(fmt="PNG", size=(800, 1000)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, "white").save(buf, fmt)
+    return buf.getvalue()
+
+
+def fake_tesseract(monkeypatch, text=CARD_OCR):
+    seen = []
+
+    def run(png, threshold=0):
+        seen.append(png)
+        return text.strip()
+
+    monkeypatch.setattr(ocr_module, "_tesseract", run)
+    monkeypatch.setattr(ocr_module, "ocr_available", lambda: True)
+    return seen
+
+
+def test_ocr_repairs():
+    assert repair.split_columns("2c veggies 1/2t sesame oil") == ["2c veggies", "1/2t sesame oil"]
+    assert repair.split_columns("STIR FRY 1t maple syrup") == ["1t maple syrup"]
+    assert repair.split_columns("1 1/2 cups flour") == ["1 1/2 cups flour"]
+    assert repair.fix_fractions("V2 cup mayonnaise") == "1/2 cup mayonnaise"
+    assert repair.fix_fractions("W/2 red onion") == "1/2 red onion"
+    assert repair.fix_fractions("1/zc rice") == "1/2c rice"
+    assert repair.fix_fractions("Vanilla 2 tsp") == "Vanilla 2 tsp"
+    draft = RecipeDraft(ingredients=["1/4 teaspoon black pepper i", "For the rest: |", "6 pitas"])
+    repair.repair_draft(draft)
+    assert draft.ingredients == ["1/4 teaspoon black pepper", "6 pitas"]
+    assert repair.unglue("2tpeanut butter") == "2t peanut butter"
+    assert repair.unglue("1/2ccookedbrownrice") == "1/2c cooked brown rice"
+    assert repair.unglue("10jumbo shrimp") == "10 jumbo shrimp"
+    assert repair.unglue("2tomatoes") == "2 tomatoes"
+    assert repair.unglue("3xqzvb stuff") == "3xqzvb stuff"  # unsure: left alone
+
+
+@pytest.mark.parametrize("name,fmt", [("card.jpg", "JPEG"), ("card.png", "PNG"), ("card.webp", "WEBP")])
+def test_picture_of_a_recipe_needs_no_ai(client, monkeypatch, name, fmt):
+    seen = fake_tesseract(monkeypatch)
+    r = client.post("/api/import/file", files={"file": (name, picture_bytes(fmt), "image/*")})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert seen and d["method"] == "headings" and d["title"] == "Thai Stir Fry" and d["servings"] == 1
+    raws = [ln["raw"] for ln in d["lines"]]
+    assert len(raws) == 10 and "1/2c cooked brown rice" in raws and "2t peanut butter" in raws
+    assert "Read from a picture" in d["warnings"][0]
+    assert "TIPS" not in d["instructions"] and "sub noodles" in d["instructions"]
+
+
+def test_best_of_several_readings_is_kept(monkeypatch):
+    readings = iter(["nothing useful here at all, sorry about that friend", CARD_OCR.strip(), "x", "y"])
+    monkeypatch.setattr(ocr_module, "_tesseract", lambda png, threshold=0: next(readings))
+    assert ocr_module.image_text(picture_bytes()) == CARD_OCR.strip()
+
+
+def test_small_pictures_are_enlarged(monkeypatch):
+    seen = fake_tesseract(monkeypatch)
+    ocr_module.image_text(picture_bytes(size=(700, 1400)))
+    assert max(Image.open(io.BytesIO(seen[0])).size) == 3500
+
+
+def test_word_document_that_is_just_a_picture(client, monkeypatch):
+    fake_tesseract(monkeypatch)
+    doc = Document()
+    doc.add_picture(io.BytesIO(picture_bytes()))
+    buf = io.BytesIO()
+    doc.save(buf)
+    d = client.post("/api/import/file", files={"file": ("card.docx", buf.getvalue(), "application/octet-stream")}).json()
+    assert len(d["lines"]) == 10 and "Read from a picture" in d["warnings"][0]
+
+
+def test_pdf_that_is_just_a_picture(client, monkeypatch):
+    fake_tesseract(monkeypatch)
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 1000), "white").save(buf, "PDF")
+    d = client.post("/api/import/file", files={"file": ("card.pdf", buf.getvalue(), "application/pdf")}).json()
+    assert len(d["lines"]) == 10 and "Read from a picture" in d["warnings"][0]
+
+
+def test_document_with_real_text_skips_ocr(client, monkeypatch):
+    seen = fake_tesseract(monkeypatch)
+    doc = Document()
+    for line in LEMON_TEXT.splitlines():
+        doc.add_paragraph(line)
+    doc.add_picture(io.BytesIO(picture_bytes()))
+    buf = io.BytesIO()
+    doc.save(buf)
+    d = client.post("/api/import/file", files={"file": ("bars.docx", buf.getvalue(), "application/octet-stream")}).json()
+    assert not seen and d["method"] == "headings" and d["warnings"] == []
+
+
+def test_picture_problems_explain_themselves(client, monkeypatch):
+    fake_tesseract(monkeypatch, "a blur")
+    r = client.post("/api/import/file", files={"file": ("x.jpg", picture_bytes("JPEG"), "image/jpeg")})
+    assert r.status_code == 422 and "Handwriting" in r.json()["detail"]
+    r = client.post("/api/import/file", files={"file": ("x.heic", b"....ftypheic", "image/heic")})
+    assert r.status_code == 422 and "JPEG" in r.json()["detail"]
+    monkeypatch.undo()
+    monkeypatch.setenv("RECIPE_TESSERACT", "/nonexistent/tesseract")
+    r = client.post("/api/import/file", files={"file": ("x.jpg", picture_bytes("JPEG"), "image/jpeg")})
+    assert r.status_code == 422 and "apt install tesseract-ocr" in r.json()["detail"]

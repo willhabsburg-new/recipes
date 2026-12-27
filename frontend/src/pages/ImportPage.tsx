@@ -11,7 +11,7 @@ type Source = "link" | "file" | "text";
 
 const TABS: { id: Source; label: string }[] = [
   { id: "link", label: "Web link" },
-  { id: "file", label: "PDF or Word" },
+  { id: "file", label: "File or photo" },
   { id: "text", label: "Paste text" },
 ];
 
@@ -95,18 +95,18 @@ export function ImportPage() {
                 {file ? (
                   <span className="font-medium break-all">{file.name}</span>
                 ) : (
-                  <span>Choose a PDF or Word (.docx) file</span>
+                  <span>Choose a PDF, Word (.docx) file or photo</span>
                 )}
                 <span className="text-xs text-muted">Saved web pages (Print → Save as PDF) work well</span>
                 <input
                   type="file"
-                  accept=".pdf,.docx,.txt,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  accept=".pdf,.docx,.txt,.html,.htm,image/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   className="sr-only"
                   onChange={(e) => { setFile(e.target.files?.[0] ?? null); run.reset(); }}
                 />
               </label>
               <p className="text-sm text-muted">
-                Scanned recipes (photos of a page) can't be read. Old .doc files need saving as .docx first.
+                Photos and scans need printed text, not handwriting. Old .doc files need saving as .docx first.
               </p>
             </>
           )}
@@ -132,6 +132,12 @@ export function ImportPage() {
               <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warn" />
               The AI helper isn't available, so only web pages with recipe data and documents with clear
               “Ingredients” / “Instructions” headings can be imported.
+            </p>
+          )}
+          {status.data && !status.data.ocr_available && source === "file" && (
+            <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">
+              <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warn" />
+              Photos and scans can't be read until Tesseract is installed on the server.
             </p>
           )}
           {status.data?.ai_available && status.data.engines.length > 1 && (

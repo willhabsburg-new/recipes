@@ -257,6 +257,7 @@ class AiEngineStatus(BaseModel):
 
 class ImportStatus(BaseModel):
     ai_available: bool
+    ocr_available: bool
     # the engine that would be used right now (the first one answering), if any
     ai_model: str | None
     # every configured engine, in the order they're tried

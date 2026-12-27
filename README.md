@@ -25,8 +25,8 @@ split into quantity, unit, ingredient and note, then matched the same way.
 
 ## Importing recipes
 
-Go to **Recipes → Import**. You can paste a web link, upload a PDF or Word (.docx) file, or
-paste text. The recipe opens in the editor for you to check before anything is saved. Any
+Go to **Recipes → Import**. You can paste a web link, upload a PDF, Word (.docx) file or
+photo, or paste text. The recipe opens in the editor for you to check before anything is saved. Any
 ingredient that isn't in your list is underlined, with "did you mean" suggestions, so imports
 can't sneak in duplicates.
 
@@ -43,8 +43,19 @@ The importer uses the cheapest method that works:
    GPU, or [Ollama](https://ollama.com) on the server, so nothing is sent to an outside
    service.
 
-What it can't read: scanned recipes or photos of a page (there's no text in them), and old
-`.doc` files. Save those as `.docx` or PDF first.
+**Pictures** (JPEG, PNG, WebP, GIF, BMP, TIFF) are read with
+[Tesseract](https://github.com/tesseract-ocr/tesseract), then go through the steps above. That
+includes pictures inside a PDF or Word file when the document has little text of its own (under
+200 characters), such as a scan. Tesseract needs no GPU, takes a few seconds and uses no memory
+between imports. Ingredient lists in side-by-side columns are split apart automatically. The
+editor reminds you to check quantities, because OCR can misread fractions.
+
+Install it on the server with `sudo apt install tesseract-ocr`. To use a copy that isn't on the
+`PATH`, set `RECIPE_TESSERACT` to its full path.
+
+What it can't read: handwriting, and old `.doc` or iPhone `.heic` files. Save those as `.docx`
+or JPEG first. (Choosing a photo from an iPhone's library in the browser normally converts it
+to JPEG for you.)
 
 ### The AI helper
 
@@ -161,7 +172,7 @@ You need Python 3.12+, Node 20.19+ (only for building the frontend) and `make`. 
 Debian/Ubuntu:
 
 ```sh
-sudo apt install python3 python3-venv make
+sudo apt install python3 python3-venv make tesseract-ocr
 # Node 20.19+ from https://nodejs.org or NodeSource if your distro's is older
 node --version
 ```
@@ -353,6 +364,7 @@ backend/app/
     importer/           web pages, PDF, Word and pasted text -> recipe drafts
       structured.py     schema.org recipe data embedded in web pages
       text.py           page cleanup, "Ingredients"/"Instructions" headings, servings and times
+      ocr.py repair.py  reading pictures with Tesseract; fixing merged columns and lost spaces
       ai.py             the AI fallback for messy layouts: llama.cpp, then Ollama
       fetch.py          downloads that refuse private-network addresses
     fts.py              SQLite FTS5 index for text search

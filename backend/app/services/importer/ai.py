@@ -186,13 +186,21 @@ def _ask(b: Backend, text: str) -> dict:
     return data
 
 
-def extract(text: str, backends: list[Backend]) -> RecipeDraft:
+OCR_HINT = """This text was read from a picture by OCR, so also:
+- Side-by-side columns may be merged onto one line, e.g. "1 cup rice 2 tsp oil" is two ingredients. Split them.
+- Keep quantities and abbreviations exactly as written: "1t" stays "1t", "2c" stays "2c".
+
+"""
+
+
+def extract(text: str, backends: list[Backend], *, from_picture: bool = False) -> RecipeDraft:
     """Ask each backend in turn; the first one that answers wins."""
     text = focus(text)
+    prompt_text = (OCR_HINT + text) if from_picture else text
     failures = []
     for b in backends:
         try:
-            data = _ask(b, text)
+            data = _ask(b, prompt_text)
             break
         except AiUnavailable as e:
             failures.append(str(e))
@@ -223,8 +231,11 @@ def extract(text: str, backends: list[Backend]) -> RecipeDraft:
             setattr(draft, key, value)
 
     # small models occasionally invent an ingredient; keep only lines found in the source
-    source = text.lower()
-    kept = [i for i in draft.ingredients if fuzz.partial_ratio(i.lower(), source) >= 85]
+    # OCR text has lost spaces and letters the model rightly restored, so be more forgiving there
+    squash = (lambda s: "".join(s.lower().split())) if from_picture else str.lower
+    cutoff = 70 if from_picture else 85
+    source = squash(text)
+    kept = [i for i in draft.ingredients if fuzz.partial_ratio(squash(i), source) >= cutoff]
     if len(kept) < len(draft.ingredients):
         dropped = len(draft.ingredients) - len(kept)
         draft.warnings.append(

@@ -138,6 +138,7 @@ export interface ImportDraft {
 
 export interface ImportStatus {
   ai_available: boolean;
+  ocr_available: boolean;
   /** The engine that would be used right now. */
   ai_model: string | null;
   /** Every configured engine, in the order they're tried. */

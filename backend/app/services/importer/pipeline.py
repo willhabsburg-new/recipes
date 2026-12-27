@@ -1,9 +1,11 @@
 """Pick the cheapest method that works for each kind of source."""
 
-from .ai import AiSettings, AiUnavailable, available, extract
+from .ai import AiSettings, AiUnavailable, Backend, available, extract
 from .documents import Page, UnreadableDocument, docx_text, pdf_text
 from .draft import RecipeDraft
 from .fetch import MAX_PAGE_BYTES, fetch
+from .ocr import image_text, is_image
+from .repair import repair_draft
 from .structured import draft_from_jsonld, find_recipe
 from .text import by_headings, clean, guess_title
 
@@ -22,7 +24,22 @@ def _tried(ai: AiSettings) -> str:
     return f" ({'; '.join(hints)})" if hints else ""
 
 
-def from_text(text: str, ai: AiSettings) -> RecipeDraft:
+OCR_WARNING = "Read from a picture. Check the quantities closely: fractions like 1/2 are easy to misread."
+
+
+def _read_with_ai(text: str, backends: list[Backend], from_picture: bool) -> RecipeDraft:
+    try:
+        draft = extract(text, backends, from_picture=from_picture)
+    except AiUnavailable as e:
+        raise ImportFailed(str(e)) from None
+    if not draft.ingredients:
+        raise ImportFailed("Couldn't find a recipe in that.")
+    if not draft.title:
+        draft.title = guess_title(text.split("\n"))
+    return draft
+
+
+def from_text(text: str, ai: AiSettings, *, from_picture: bool = False) -> RecipeDraft:
     cleaned, url = clean(text)
     if len(cleaned) < 30:
         raise ImportFailed("There isn't enough text there to find a recipe in.")
@@ -34,36 +51,39 @@ def from_text(text: str, ai: AiSettings) -> RecipeDraft:
                 f"This layout needs the AI helper, which isn't available{_tried(ai)}. You can also paste "
                 "the text with “Ingredients” and “Instructions” headings."
             )
-        try:
-            draft = extract(cleaned, backends)
-        except AiUnavailable as e:
-            raise ImportFailed(str(e)) from None
-        if not draft.ingredients:
-            raise ImportFailed("Couldn't find a recipe in that.")
-        if not draft.title:
-            draft.title = guess_title(cleaned.split("\n"))
+        draft = _read_with_ai(cleaned, backends, from_picture)
+    elif from_picture:
+        repair_draft(draft)
     draft.source_url = draft.source_url or url
+    if from_picture:
+        draft.title = draft.title.strip(" :;.,-_|'\"")  # specks around decorative lettering
+        draft.warnings.insert(0, OCR_WARNING)
     return draft
 
 
 def from_file(filename: str, data: bytes, ai: AiSettings) -> RecipeDraft:
     name = filename.lower()
+    from_picture = False
     try:
         if name.endswith(".pdf") or data[:5] == b"%PDF-":
-            text = pdf_text(data)
+            text, from_picture = pdf_text(data)
         elif name.endswith(".docx") or data[:2] == b"PK":
-            text = docx_text(data)
+            text, from_picture = docx_text(data)
         elif name.endswith(".doc"):
             raise ImportFailed("Old .doc files can't be read. Open it in Word and save as .docx, or as PDF.")
         elif name.endswith((".html", ".htm")):
             return from_html(data.decode("utf-8", "replace"), None, ai)
+        elif name.endswith((".heic", ".heif")):
+            raise ImportFailed("HEIC photos can't be read. Export it as JPEG or PNG first.")
+        elif is_image(name, data):
+            text, from_picture = image_text(data), True
         elif name.endswith((".txt", ".md")):
             text = data.decode("utf-8", "replace")
         else:
-            raise ImportFailed("That file type isn't supported. Use a PDF, a Word .docx file, or a web link.")
+            raise ImportFailed("That file type isn't supported. Use a PDF, a Word .docx file, a picture, or a web link.")
     except UnreadableDocument as e:
         raise ImportFailed(str(e)) from None
-    return from_text(text, ai)
+    return from_text(text, ai, from_picture=from_picture)
 
 
 def from_html(html: str, url: str | None, ai: AiSettings) -> RecipeDraft:
@@ -84,8 +104,8 @@ def from_url(url: str, ai: AiSettings) -> RecipeDraft:
     if "://" not in url:
         url = "https://" + url
     body, content_type, final_url = fetch(url, max_bytes=MAX_PAGE_BYTES)
-    if "pdf" in content_type or body[:5] == b"%PDF-":
-        draft = from_file("download.pdf", body, ai)
+    if "pdf" in content_type or body[:5] == b"%PDF-" or content_type.startswith("image/"):
+        draft = from_file("download.pdf" if "pdf" in content_type or body[:5] == b"%PDF-" else "download.jpg", body, ai)
         draft.source_url = final_url
         return draft
     charset = "utf-8"

@@ -9,12 +9,45 @@ from docx import Document
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from . import ocr
+from .ocr import UnreadableDocument
 
-class UnreadableDocument(Exception):
-    pass
+
+# A document with less text than this may really be a picture of the recipe
+SHORT_TEXT = 200
 
 
-def pdf_text(data: bytes) -> str:
+def _with_pictures(text: str, images: list[bytes], no_text_message: str) -> tuple[str, bool]:
+    """The document's text, using OCR on its pictures if it has little text of its own.
+
+    Returns the text and whether any of it came from a picture.
+    """
+    if len(text.strip()) >= SHORT_TEXT or not images:
+        if len(text.strip()) < ocr.MIN_TEXT:
+            raise UnreadableDocument(no_text_message)
+        return text, False
+    if not ocr.ocr_available():
+        if len(text.strip()) >= ocr.MIN_TEXT:
+            return text, False
+        raise UnreadableDocument(ocr.NOT_INSTALLED)
+    read = ocr.images_text(images)
+    combined = "\n".join(part for part in (text.strip(), read) if part)
+    if len(combined) < ocr.MIN_TEXT:
+        raise UnreadableDocument(no_text_message)
+    return combined, bool(read)
+
+
+def _pdf_images(reader: PdfReader) -> list[bytes]:
+    images: list[bytes] = []
+    for page in reader.pages[: ocr.MAX_IMAGES]:
+        try:
+            images.extend(img.data for img in page.images)
+        except Exception:  # pypdf raises many types on odd image encodings; just skip that page
+            continue
+    return images
+
+
+def pdf_text(data: bytes) -> tuple[str, bool]:
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
@@ -22,15 +55,26 @@ def pdf_text(data: bytes) -> str:
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
     except (PdfReadError, ValueError, KeyError) as e:
         raise UnreadableDocument(f"Couldn't read that PDF ({e}).") from None
-    if len(text.strip()) < 40:
-        raise UnreadableDocument(
-            "That PDF has no text in it, it's probably a scan or photo. "
-            "Try the original web page, or copy and paste the text instead."
-        )
-    return text
+    return _with_pictures(text, _pdf_images(reader) if len(text.strip()) < SHORT_TEXT else [],
+                          "That PDF has no readable text, even in its pictures (a scan of handwriting, perhaps). "
+                          "Try the original web page, or copy and paste the text instead.")
 
 
-def docx_text(data: bytes) -> str:
+_BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
+_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
+
+
+def _docx_images(doc) -> list[bytes]:
+    """Pictures in the order they appear in the document."""
+    images = []
+    for blip in doc.element.body.iter(_BLIP):
+        part = doc.part.related_parts.get(blip.get(_EMBED))
+        if part is not None:
+            images.append(part.blob)
+    return images
+
+
+def docx_text(data: bytes) -> tuple[str, bool]:
     try:
         doc = Document(io.BytesIO(data))
     except Exception as e:  # python-docx raises several unrelated types for bad files
@@ -43,7 +87,7 @@ def docx_text(data: bytes) -> str:
                 if cell.text not in cells:  # merged cells repeat their text
                     cells.append(cell.text)
             lines.extend(cells)
-    return "\n".join(lines)
+    return _with_pictures("\n".join(lines), _docx_images(doc), "That Word document has no readable text in it.")
 
 
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "header", "footer", "aside", "form", "button",

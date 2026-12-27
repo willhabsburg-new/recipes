@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..auth import current_user
@@ -8,6 +9,7 @@ from ..schemas import AiEngineStatus, ImportDraftOut, ImportStatus, ImportTextIn
 from ..services.importer.ai import available
 from ..services.importer.draft import RecipeDraft
 from ..services.importer.fetch import FetchError
+from ..services.importer.ocr import ocr_available
 from ..services.importer.pipeline import ImportFailed, from_file, from_text, from_url
 from .ingredients import resolve_lines
 
@@ -43,6 +45,7 @@ def import_status(settings: Settings = Depends(app_settings)):
     up = available(settings.ai)
     return ImportStatus(
         ai_available=bool(up),
+        ocr_available=ocr_available(),
         ai_model=up[0].label if up else None,
         engines=[AiEngineStatus(name=b.label, available=b in up) for b in settings.ai.backends],
     )
@@ -62,7 +65,9 @@ async def import_file(file: UploadFile, db: Session = Depends(get_db), settings:
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That file is larger than 25 MB")
     try:
-        return _out(db, from_file(file.filename or "", data, settings.ai))
+        # OCR and the AI take a while: off the event loop, so the app stays usable meanwhile
+        draft = await run_in_threadpool(from_file, file.filename or "", data, settings.ai)
+        return _out(db, draft)
     except ImportFailed as e:
         raise _fail(e) from None
 
