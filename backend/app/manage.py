@@ -4,12 +4,15 @@
     python -m app.manage setup-app-role   create the restricted role the web app connects as
     python -m app.manage create-admin     add an admin account
     python -m app.manage reset-2fa EMAIL  for a lost phone
+    python -m app.manage export-sqlite OLD.db OUT.zip
+                                          convert the old SQLite database to an import file
 """
 
 import argparse
 import getpass
 import secrets
 import sys
+from pathlib import Path
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.engine import make_url
@@ -18,6 +21,7 @@ from .auth import MIN_PASSWORD, hash_password
 from .config import get_settings
 from .db import get_engine, init_engine, session_factory
 from .models import User, UserSession
+from .services import archive, sqlite_export
 from .services.dbsecurity import APP_ROLE, secure
 from .setup_db import upgrade
 
@@ -63,12 +67,24 @@ def reset_2fa(email: str) -> None:
     print("Two-factor codes reset. They'll be set up again at the next sign-in.")
 
 
+def export_sqlite(source: str, target: str) -> None:
+    data, count, warnings = sqlite_export.convert(Path(source))
+    archive.save(Path(target), data)
+    for warning in warnings:
+        print(f"Warning: {warning}")
+    print(f"Wrote {count} recipes to {target}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.manage", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["migrate", "setup-app-role", "create-admin", "reset-2fa"])
-    parser.add_argument("email", nargs="?")
+    parser.add_argument("command", choices=["migrate", "setup-app-role", "create-admin", "reset-2fa", "export-sqlite"])
+    parser.add_argument("args", nargs="*", help="EMAIL for reset-2fa; OLD.db OUT.zip for export-sqlite")
     args = parser.parse_args()
+    if args.command == "export-sqlite":  # reads a file: no database server involved
+        if len(args.args) != 2:
+            parser.error("export-sqlite needs the old database and the file to write")
+        return export_sqlite(*args.args)
     url = get_settings().database_url
     init_engine(url)
     host = make_url(url).host
@@ -80,10 +96,10 @@ def main() -> None:
         setup_app_role()
     elif args.command == "create-admin":
         create_admin()
-    elif not args.email:
+    elif len(args.args) != 1:
         parser.error("reset-2fa needs an email address")
     else:
-        reset_2fa(args.email)
+        reset_2fa(args.args[0])
 
 
 if __name__ == "__main__":

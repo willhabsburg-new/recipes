@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { del, get, patch, post } from "../api/client";
 import { useIsAdmin, useMe } from "../api/hooks";
 import type { User } from "../api/types";
+import { Transfer } from "../components/Transfer";
 import { Button, Card, cx, ErrorNote, Field, IconButton, Input, PageHeader, Toggle } from "../components/ui";
 import { clearOfflineData } from "../lib/offline";
 import { applyTheme, getThemeChoice, type ThemeChoice } from "../lib/theme";
@@ -59,6 +60,7 @@ export function SettingsPage() {
           <Link to="/history" className="text-sm text-accent underline">Open recipe history</Link>
         </Card>
       )}
+      {isAdmin && <Transfer />}
       {isAdmin && <Family />}
     </div>
   );

@@ -190,3 +190,11 @@ export interface RollbackItem {
   to_version: number | null;
   also_undoes: string[];
 }
+
+export interface ImportReport {
+  added: string[];
+  skipped: string[];
+  new_ingredients: string[];
+  warnings: string[];
+  dry_run: boolean;
+}

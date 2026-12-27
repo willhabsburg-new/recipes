@@ -358,3 +358,13 @@ class RollbackItem(BaseModel):
     to_version: int | None
     # other people's later changes to this recipe that would also be undone
     also_undoes: list[str]
+
+
+# --- export / import ---
+
+class ImportReport(BaseModel):
+    added: list[str]
+    skipped: list[str]
+    new_ingredients: list[str]
+    warnings: list[str]
+    dry_run: bool

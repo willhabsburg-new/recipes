@@ -12,7 +12,7 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 
 const ACTIONS: Record<string, string> = {
   create: "Created", edit: "Edited", delete: "Deleted", photo: "Photo changed", restore: "Restored",
-  merge: "Ingredients merged",
+  merge: "Ingredients merged", import: "Imported",
 };
 
 /** Admin only: every recipe, deleted ones included, and undoing one person's changes. */

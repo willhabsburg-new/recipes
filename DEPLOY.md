@@ -128,6 +128,23 @@ unset URL
 `pg_restore` reports that the schema `public` already exists, and that the role `recipe_app`
 doesn't. Both are expected; the last two commands set the permissions.
 
+## Moving recipes in and out
+
+**Settings, Export and import** (admins) downloads every recipe as a zip, or adds the recipes
+from one. It previews first, only ever adds, and skips recipes that are already there. The
+zip has ingredients and photos, but no accounts or history.
+
+To bring over recipes from the earlier SQLite version, convert the database, then import the
+file it writes:
+
+```sh
+cd backend
+.venv/bin/python -m app.manage export-sqlite data/recipes.db data/recipes-export.zip
+```
+
+A recipe keeps its owner if an account with the same email exists; otherwise it belongs to
+whoever imports it.
+
 ## Updating the site
 
 1. Change the code and run `make test`.

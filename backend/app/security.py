@@ -6,6 +6,8 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 MAX_BODY_BYTES = 26 * 1024 * 1024  # a 25 MB import plus the form around it
+# a whole exported collection, photos and all
+LARGER = {"/api/admin/import": 100 * 1024 * 1024}
 
 CSP = "; ".join([
     "default-src 'self'",
@@ -41,6 +43,7 @@ class SecurityMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Headers(scope=scope)
+        max_bytes = LARGER.get(scope["path"], MAX_BODY_BYTES)
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
@@ -60,7 +63,7 @@ class SecurityMiddleware:
             if urlsplit(origin).netloc != request.get("host"):
                 return await refuse(403, "Request came from another site")
         length = request.get("content-length", "")
-        if length.isdigit() and int(length) > MAX_BODY_BYTES:
+        if length.isdigit() and int(length) > max_bytes:
             return await refuse(413, "That is too large")
 
         # also count as it arrives, for requests that don't say how long they are
@@ -70,7 +73,7 @@ class SecurityMiddleware:
             nonlocal received
             message = await receive()
             received += len(message.get("body", b""))
-            if received > MAX_BODY_BYTES:
+            if received > max_bytes:
                 raise _TooLarge
             return message
 

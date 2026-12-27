@@ -35,10 +35,10 @@ def shrink(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def store(db: Session, recipe_id: int, data: bytes, user: User) -> str:
+def store(db: Session, recipe_id: int, data: bytes, user: User, *, quota: bool = True) -> str:
     webp = shrink(data)
     used = db.scalar(select(func.coalesce(func.sum(RecipePhoto.size), 0)).where(RecipePhoto.uploaded_by == user.id))
-    if used + len(webp) > QUOTA_BYTES:
+    if quota and used + len(webp) > QUOTA_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "You've used all your photo space")
     photo = RecipePhoto(id=str(uuid.uuid4()), recipe_id=recipe_id, content_type="image/webp", data=webp,
                         size=len(webp), uploaded_by=user.id)
