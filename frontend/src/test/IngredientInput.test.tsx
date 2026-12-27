@@ -18,6 +18,7 @@ const json = (body: unknown, status = 200) =>
 function fakeApi(url: string, init?: RequestInit) {
   const u = new URL(url, "http://test");
   const q = (u.searchParams.get("q") ?? u.searchParams.get("name") ?? "").toLowerCase();
+  if (u.pathname === "/api/auth/status") return json({ needs_setup: false, user: { is_admin: true } });
   if (u.pathname === "/api/ingredients/suggest") {
     if (q.startsWith("broc")) {
       return json([

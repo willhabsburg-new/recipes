@@ -1,6 +1,6 @@
 # Will's Recipes
 
-A self-hosted recipe app for the family. You enter recipes, then search by the ingredients you
+A recipe app for the family. You enter recipes, then search by the ingredients you
 have: it lists what you can cook now and what's only one or two ingredients away. It's dark by
 default and installs on phones as an app (PWA).
 
@@ -50,7 +50,8 @@ includes pictures inside a PDF or Word file when the document has little text of
 between imports. Ingredient lists in side-by-side columns are split apart automatically. The
 editor reminds you to check quantities, because OCR can misread fractions.
 
-Install it on the server with `sudo apt install tesseract-ocr`. To use a copy that isn't on the
+On your own server, install it with `sudo apt install tesseract-ocr`. Render doesn't have it,
+so pictures can't be read there. To use a copy that isn't on the
 `PATH`, set `RECIPE_TESSERACT` to its full path.
 
 What it can't read: handwriting, and old `.doc` or iPhone `.heic` files. Save those as `.docx`
@@ -125,7 +126,8 @@ running in a terminal when you plan to import a batch of recipes.
 
 #### Settings
 
-These are environment variables, set in `deploy/recipe-box.service`:
+These are environment variables, set in `deploy/recipe-box.service`. A server on Render can't
+run or reach these models, so the AI helper is off there.
 
 | Variable | Default | |
 |---|---|---|
@@ -142,177 +144,66 @@ To use **only Ollama**, leave `RECIPE_LLAMACPP_URL` empty. To use **only llama.c
 `RECIPE_OLLAMA_MODEL=off`. With neither, the importer still handles websites with recipe
 data and documents with headings. The Import page says when no AI helper is available.
 
+## Who can change what
+
+- Everyone signed in can see every recipe and add new ones.
+- Only the person who added a recipe, or an admin, can edit or delete it.
+- Every change is kept. Admins can open a recipe's **History**, restore any version (deleted
+  recipes too), or undo everything one person changed since a given time.
+- Admins manage people, ingredient names and merges.
+
 ## Development
 
-Requires Python 3.12+ and Node 20.19+.
+Requires Python 3.12+, Node 20.19+ and PostgreSQL.
 
 ```sh
 make install      # backend/.venv from requirements-dev.txt, plus npm install
+make db           # local databases: recipes and recipe_test (uses sudo)
 make dev          # API on :8000 (auto-reload) + Vite on :5173 -> open http://localhost:5173
 make test         # pytest + vitest
 ```
 
+To use a different database, copy `config.ini.sample` to `config.ini` and edit it.
+
 The first time you open the app it asks you to create an admin account. Add family members
-under Settings.
+under Settings. Tests wipe the database in `RECIPE_TEST_DATABASE_URL` (default `recipe_test`).
 
 npm 10.8 has a peer-dependency resolver bug that crashes `npm install` for this project, so
 `frontend/.npmrc` sets `legacy-peer-deps=true`.
 
-## Deploying to a server
+## Deploying
 
-These steps assume a Linux server with systemd. The examples use port **8080**; swap in
-whichever port you want.
+To put it on the internet with Render, Supabase and UptimeRobot, follow
+[DEPLOY.md](DEPLOY.md), which also covers backups and restoring.
 
-In production the whole app is a single process: the Python server serves both the API and
-the built frontend on one port.
+### On your own Linux server
 
-### 1. Install the prerequisites
-
-You need Python 3.12+, Node 20.19+ (only for building the frontend) and `make`. On
-Debian/Ubuntu:
+In production the whole app is one process serving the API and the built frontend.
 
 ```sh
-sudo apt install python3 python3-venv make tesseract-ocr
-# Node 20.19+ from https://nodejs.org or NodeSource if your distro's is older
-node --version
-```
-
-### 2. Get the code onto the server and build it
-
-```sh
-git clone <your-repo-url> ~/wills-recipes     # or copy the project folder over with rsync/scp
-cd ~/wills-recipes
-make install      # creates backend/.venv (with test tools) and runs npm install
-make build        # builds the frontend into frontend/dist
-make test         # optional: check everything passes on this machine
-```
-
-### 3. Try it on your port
-
-```sh
+sudo apt install python3 python3-venv make tesseract-ocr postgresql
+make install && make db && make build
 make run HOST=0.0.0.0 PORT=8080
 ```
 
-From another device on the network, open `http://<server-ip>:8080`. The first visit asks you
-to create the admin account. Stop it with Ctrl+C once it works.
+The database password that `make db` sets is public, so change it before using this for real
+data. To start on boot, edit the lines marked `EDIT` in `deploy/recipe-box.service`, copy it
+to `/etc/systemd/system/`, then `sudo systemctl enable --now recipe-box`.
 
-`HOST` sets who can connect:
+Phones only install it as an app over HTTPS. Use `sudo tailscale serve --bg 8080`, or Caddy
+with `reverse_proxy 127.0.0.1:8080`, and set `RECIPE_HOST=127.0.0.1` and
+`RECIPE_COOKIE_SECURE=true`.
 
-- `HOST=0.0.0.0`: other machines can reach the port directly.
-- `HOST=127.0.0.1` (the default): only programs on the server itself can reach it. Use this
-  when Tailscale or Caddy sits in front (step 6).
+### Settings
 
-If the server runs a firewall, open the port:
-
-```sh
-sudo ufw allow 8080/tcp
-```
-
-You only need that if you're using `HOST=0.0.0.0`.
-
-### 4. Run it as a service (starts on boot, restarts on failure)
-
-Edit `deploy/recipe-box.service`. The lines to change are marked `EDIT`:
-
-- `User=`: the account that owns the project folder.
-- `WorkingDirectory=` and the path at the start of `ExecStart=`: where the project lives,
-  e.g. `/home/you/wills-recipes/backend`.
-- `RECIPE_PORT=8080`: your port.
-- `RECIPE_HOST`: `0.0.0.0` for direct access, or `127.0.0.1` behind Tailscale/Caddy.
-- `RECIPE_COOKIE_SECURE`: `true` if people use an `https://` address, `false` for plain
-  `http://<server-ip>:8080`. With the wrong setting, sign-in silently fails.
-
-Then install and start it:
-
-```sh
-sudo cp deploy/recipe-box.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now recipe-box
-systemctl status recipe-box          # should say "active (running)"
-journalctl -u recipe-box -f          # live logs
-```
-
-To change the port later, edit `RECIPE_PORT` in `/etc/systemd/system/recipe-box.service`, then
-run:
-
-```sh
-sudo systemctl daemon-reload && sudo systemctl restart recipe-box
-```
-
-### 5. The AI helper for imports (optional)
-
-Set up Ollama on the server, llama.cpp on a GPU machine, or both, as described in
-["Where the model runs"](#where-the-model-runs) above. Set the matching variables in the
-service file, then restart the service:
-
-```sh
-sudo systemctl restart recipe-box
-```
-
-Skip this step if you only import from recipe websites.
-
-### 6. HTTPS (needed to install it on phones)
-
-The app works in any browser over plain `http://`. But phones only offer "Add to Home Screen"
-as a real app when it's served over HTTPS. Pick one of these options.
-
-**Tailscale (simplest, private to your family).** Set `RECIPE_HOST=127.0.0.1` and
-`RECIPE_COOKIE_SECURE=true` in the service file, then run:
-
-```sh
-sudo tailscale serve --bg 8080
-```
-
-The app is at `https://<server-name>.<your-tailnet>.ts.net` with a real certificate. Family
-members need Tailscale on their phones, and either the same tailnet or this machine shared
-with them.
-
-**Caddy (if you have a domain name pointing at the server).** Set the same two values as for
-Tailscale. Then put this in `/etc/caddy/Caddyfile`:
-
-```
-recipes.example.com {
-    reverse_proxy 127.0.0.1:8080
-}
-```
-
-Run `sudo systemctl reload caddy`. Caddy gets the certificate automatically; ports 80 and 443
-must be reachable.
-
-Either way, on the phone open the HTTPS address, then use **Share → Add to Home Screen**
-(iOS) or **Install app** (Android/Chrome).
-
-There's no login rate limiting. Keep it on your home network or tailnet rather than exposing
-it to the whole internet.
-
-### 7. Nightly backups
-
-Edit `User=` and the paths in `deploy/recipe-box-backup.service` the same way as in step 4,
-then run:
-
-```sh
-sudo cp deploy/recipe-box-backup.service deploy/recipe-box-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now recipe-box-backup.timer
-```
-
-A copy of the database goes to `backend/data/backups/` at 3:30 each night, and the last 14 are
-kept. You can also run one by hand with `make backup`.
-
-All data lives in `backend/data/`: `recipes.db` and `photos/`. You can move it with the
-`RECIPE_DATA_DIR` environment variable. Photos aren't in the database, so include
-`backend/data/photos/` in the machine's regular backups.
-
-### Updating to a new version
-
-```sh
-cd ~/wills-recipes
-git pull                      # or copy the new files over
-make install && make build
-sudo systemctl restart recipe-box
-```
-
-Database changes apply automatically when the service starts.
+| Variable | Default (on Render) | |
+|---|---|---|
+| `DATABASE_URL` | `config.ini`, else the local `recipes` database | |
+| `RECIPE_COOKIE_SECURE` | `false` (`true`) | `true` when people use an `https://` address |
+| `RECIPE_AUTO_MIGRATE` | `true` (`false`) | Update tables at startup |
+| `RECIPE_WEB_SETUP` | `true` (`false`) | Let the first visitor create the admin |
+| `RECIPE_ADMIN_2FA` | `false` (`true`) | Admin features need two-factor codes |
+| `RECIPE_PROXY_HOPS` | `0` (`1`) | Proxies adding to `X-Forwarded-For` |
 
 ## Python dependencies
 
@@ -355,7 +246,9 @@ packages to `requirements-dev.txt`. Then run `make install && make test`, and de
 backend/app/
   main.py               app factory: migrations, seeding, serves frontend/dist
   models.py schemas.py  SQLAlchemy models, API schemas
-  routers/              auth+users, ingredients, recipes, search
+  manage.py             migrations and admin jobs from the command line
+  security.py           headers, origin and size checks
+  routers/              auth+users, ingredients, recipes, history, search
   services/
     normalize.py        "Jalapeños " -> "jalapeno" (lowercase, accents, singular)
     matcher.py          in-memory fuzzy index: suggest, did-you-mean, duplicates
@@ -367,11 +260,16 @@ backend/app/
       ocr.py repair.py  reading pictures with Tesseract; fixing merged columns and lost spaces
       ai.py             the AI fallback for messy layouts: llama.cpp, then Ollama
       fetch.py          downloads that refuse private-network addresses
-    fts.py              SQLite FTS5 index for text search
+    fts.py              PostgreSQL full-text search
+    versions.py         recipe history, restore and rollback
+    dbsecurity.py       database permissions
   seed/ingredients.csv  starter ingredient list: name, category, staple, aliases
 backend/alembic/        migrations
 frontend/src/
   components/IngredientInput.tsx   the autocomplete + did-you-mean box
   pages/                           Search (home), recipes, editor, ingredients, settings
-deploy/                 systemd units, backup script
+deploy/                 systemd units, backup and local database scripts
+render.yaml render-build.sh  the Render service
+frontend/dist/          the built app, committed because Render serves it as is
+config.ini.sample       settings for your own computer
 ```

@@ -11,7 +11,7 @@ from ..schemas import (
     IngredientOut, IngredientUpdate, MergeIn, ParsedLineOut, ParseIn, SuggestionOut, UnitsOut,
 )
 from ..seed.units import CATEGORIES, UNITS
-from ..services import fts
+from ..services import fts, ratelimit, versions
 from ..services.line_parser import parse_line
 from ..services.matcher import IngredientInfo, Match, matcher
 from ..services.normalize import clean_display, normalize_name
@@ -35,10 +35,16 @@ def _name_taken(db: Session, canonical: str, except_id: int | None = None) -> In
     return None
 
 
+def _use_counts():
+    """(ingredient id, number of recipes using it), leaving out deleted recipes."""
+    return (select(RecipeIngredient.ingredient_id, func.count(func.distinct(RecipeIngredient.recipe_id)))
+            .join(Recipe, Recipe.id == RecipeIngredient.recipe_id).where(Recipe.deleted_at.is_(None))
+            .group_by(RecipeIngredient.ingredient_id))
+
+
 def _detail(db: Session, ing: Ingredient) -> IngredientDetail:
-    count = db.scalar(
-        select(func.count(func.distinct(RecipeIngredient.recipe_id))).where(RecipeIngredient.ingredient_id == ing.id)
-    )
+    row = db.execute(_use_counts().where(RecipeIngredient.ingredient_id == ing.id)).first()
+    count = row[1] if row else 0
     return _detail_row(ing, count or 0)
 
 
@@ -105,10 +111,7 @@ def parse(body: ParseIn, db: Session = Depends(get_db)):
 
 @router.get("/ingredients", response_model=list[IngredientDetail])
 def list_ingredients(q: str | None = None, used_only: bool = False, db: Session = Depends(get_db)):
-    counts = dict(db.execute(
-        select(RecipeIngredient.ingredient_id, func.count(func.distinct(RecipeIngredient.recipe_id)))
-        .group_by(RecipeIngredient.ingredient_id)
-    ).all())
+    counts = dict(db.execute(_use_counts()).all())
     stmt = select(Ingredient).options(selectinload(Ingredient.aliases)).order_by(Ingredient.display_name)
     if q:
         stmt = stmt.where(Ingredient.canonical_name.contains(normalize_name(q)))
@@ -147,12 +150,14 @@ def get_ingredient(ingredient_id: int, db: Session = Depends(get_db)):
 
 @router.post("/ingredients", response_model=IngredientCreateOut,
              responses={201: {"model": IngredientCreateOut}, 409: {"model": list[SuggestionOut]}})
-def create_ingredient(body: IngredientCreate, db: Session = Depends(get_db)):
+def create_ingredient(body: IngredientCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Returns the existing ingredient if the name is already known (200). If the name looks
     like a misspelling of something known, returns 409 with suggestions unless force=true."""
     canonical = normalize_name(body.name)
     if not canonical:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Ingredient name is empty")
+    if max(len(canonical), len(clean_display(body.name))) > 120:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Ingredient name is too long")
     existing = matcher.exact(db, canonical)
     if existing:
         return IngredientCreateOut(ingredient=_out(existing), created=False)
@@ -162,6 +167,7 @@ def create_ingredient(body: IngredientCreate, db: Session = Depends(get_db)):
             return JSONResponse(status_code=409, content=[_suggestion(m).model_dump() for m in close])
     if body.category is not None and body.category not in CATEGORIES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown category")
+    ratelimit.limit("new ingredients", user.id, 100)
     ing = Ingredient(canonical_name=canonical, display_name=clean_display(body.name),
                      category=body.category, is_staple=body.is_staple)
     db.add(ing)
@@ -207,7 +213,8 @@ def update_ingredient(ingredient_id: int, body: IngredientUpdate, _: User = Depe
 
 
 @router.post("/ingredients/{ingredient_id}/aliases", response_model=IngredientDetail, status_code=201)
-def add_alias(ingredient_id: int, body: AliasCreate, db: Session = Depends(get_db)):
+def add_alias(ingredient_id: int, body: AliasCreate, _: User = Depends(require_admin),
+              db: Session = Depends(get_db)):
     """Remember another spelling for an ingredient, e.g. 'brocolli' -> broccoli."""
     ing = db.get(Ingredient, ingredient_id)
     if not ing:
@@ -236,7 +243,7 @@ def delete_alias(alias_id: int, _: User = Depends(require_admin), db: Session = 
 
 
 @router.post("/ingredients/{ingredient_id}/merge", response_model=IngredientDetail)
-def merge_ingredient(ingredient_id: int, body: MergeIn, _: User = Depends(require_admin),
+def merge_ingredient(ingredient_id: int, body: MergeIn, admin: User = Depends(require_admin),
                      db: Session = Depends(get_db)):
     """Fold ingredient_id into into_id: recipes are re-pointed and the old names become aliases."""
     if ingredient_id == body.into_id:
@@ -245,6 +252,8 @@ def merge_ingredient(ingredient_id: int, body: MergeIn, _: User = Depends(requir
     if not src or not dst:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such ingredient")
 
+    affected = db.scalars(select(RecipeIngredient.recipe_id)
+                          .where(RecipeIngredient.ingredient_id == src.id).distinct()).all()
     db.execute(update(RecipeIngredient).where(RecipeIngredient.ingredient_id == src.id)
                .values(ingredient_id=dst.id))
     db.execute(update(IngredientAlias).where(IngredientAlias.ingredient_id == src.id)
@@ -254,8 +263,9 @@ def merge_ingredient(ingredient_id: int, body: MergeIn, _: User = Depends(requir
     db.flush()
     db.add(IngredientAlias(alias=old_name, ingredient_id=dst.id))
     db.flush()
-    db.refresh(dst)
-    _reindex_recipes_using(db, dst.id)
+    for recipe_id in affected:
+        versions.record(db, recipe_id, "merge", admin)
+    dst = db.get(Ingredient, body.into_id)
     db.commit()
     matcher.invalidate()
     return _detail(db, dst)

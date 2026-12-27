@@ -263,7 +263,7 @@ export function RecipeEditPage() {
   }
 
   async function remove() {
-    if (!confirm(`Delete “${title}”? This can't be undone.`)) return;
+    if (!confirm(`Delete “${title}”? Only an admin can bring it back.`)) return;
     try {
       await del(`/recipes/${id}`);
       qc.invalidateQueries({ queryKey: ["recipes"] });
@@ -278,6 +278,9 @@ export function RecipeEditPage() {
   if (editing && existing.isPending) return <Loading />;
   if (editing && existing.error) return <ErrorNote error={existing.error} />;
 
+  if (editing && existing.data && !existing.data.can_edit) {
+    return <ErrorNote error="Only the person who added this recipe can change it." />;
+  }
   const currentPhoto = !removePhoto && existing.data?.photo_url;
   const previewUrl = photoPreview ?? (currentPhoto || importImage || null);
   const unresolved = rows.filter((r) => !isBlank(r) && !r.ingredient).length;
@@ -319,11 +322,11 @@ export function RecipeEditPage() {
         )}
         <Card className="space-y-4 p-4">
           <Field label="Title">
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} spellCheck required
+            <Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} spellCheck required
               placeholder="Grandma's roasted broccoli" autoFocus={!editing && !draft} />
           </Field>
           <Field label="Short description">
-            <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} spellCheck />
+            <Textarea rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} spellCheck />
           </Field>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Servings">
@@ -388,7 +391,7 @@ export function RecipeEditPage() {
 
         <Card className="p-4">
           <Field label="Instructions" hint="Markdown works: number steps with 1. 2. 3., use **bold** for emphasis.">
-            <Textarea rows={10} value={instructions} onChange={(e) => setInstructions(e.target.value)} spellCheck
+            <Textarea rows={10} maxLength={20000} value={instructions} onChange={(e) => setInstructions(e.target.value)} spellCheck
               placeholder={"1. Heat the oven to 425°F.\n2. Toss the broccoli with oil and salt.\n3. Roast 20 minutes."} />
           </Field>
         </Card>

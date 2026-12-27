@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import zipfile
 from html.parser import HTMLParser
 
 from docx import Document
@@ -11,6 +12,11 @@ from pypdf.errors import PdfReadError
 
 from . import ocr
 from .ocr import UnreadableDocument
+
+
+# limits so a small file can't expand to fill the server's memory
+MAX_PDF_PAGES = 50
+MAX_DOCX_UNPACKED = 100 * 1024 * 1024
 
 
 # A document with less text than this may really be a picture of the recipe
@@ -52,6 +58,8 @@ def pdf_text(data: bytes) -> tuple[str, bool]:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             reader.decrypt("")  # many "protected" PDFs only restrict printing
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise UnreadableDocument(f"That PDF has more than {MAX_PDF_PAGES} pages. Save just the recipe's pages.")
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
     except (PdfReadError, ValueError, KeyError) as e:
         raise UnreadableDocument(f"Couldn't read that PDF ({e}).") from None
@@ -75,6 +83,13 @@ def _docx_images(doc) -> list[bytes]:
 
 
 def docx_text(data: bytes) -> tuple[str, bool]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            unpacked = sum(info.file_size for info in archive.infolist())
+    except zipfile.BadZipFile:
+        unpacked = 0  # not a zip at all; python-docx says so below
+    if unpacked > MAX_DOCX_UNPACKED:
+        raise UnreadableDocument("That Word document is too large once unpacked.")
     try:
         doc = Document(io.BytesIO(data))
     except Exception as e:  # python-docx raises several unrelated types for bad files

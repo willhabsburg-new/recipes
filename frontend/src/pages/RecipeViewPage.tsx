@@ -4,6 +4,7 @@ import Markdown from "react-markdown";
 import { Link, useParams } from "react-router-dom";
 
 import { get } from "../api/client";
+import { useIsAdmin } from "../api/hooks";
 import type { Recipe } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Button, cx, ErrorNote, IconButton, Loading } from "../components/ui";
@@ -43,6 +44,7 @@ export function RecipeViewPage() {
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [cooking, setCooking] = useState(false);
   useWakeLock(cooking);
+  const isAdmin = useIsAdmin();
 
   useEffect(() => {
     if (recipe.data) setServings(recipe.data.servings);
@@ -71,9 +73,16 @@ export function RecipeViewPage() {
             aria-pressed={cooking}>
             {cooking ? "Cooking" : "Cook mode"}
           </Button>
-          <Link to={`/recipes/${r.id}/edit`}>
-            <Button icon="pencil">Edit</Button>
-          </Link>
+          {isAdmin && (
+            <Link to={`/history/${r.id}`}>
+              <Button icon="clock">History</Button>
+            </Link>
+          )}
+          {r.can_edit && (
+            <Link to={`/recipes/${r.id}/edit`}>
+              <Button icon="pencil">Edit</Button>
+            </Link>
+          )}
         </div>
       </div>
 

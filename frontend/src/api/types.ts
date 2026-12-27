@@ -3,6 +3,10 @@ export interface User {
   name: string;
   email: string;
   is_admin: boolean;
+  is_active: boolean;
+  two_factor_enabled: boolean;
+  /** An admin who has no admin powers until they set up two-factor codes. */
+  needs_two_factor: boolean;
 }
 
 export interface AuthStatus {
@@ -81,6 +85,7 @@ export interface Recipe extends RecipeSummary {
   source_url: string | null;
   created_by: string | null;
   lines: RecipeLine[];
+  can_edit: boolean;
 }
 
 export interface RecipeInput {
@@ -143,4 +148,45 @@ export interface ImportStatus {
   ai_model: string | null;
   /** Every configured engine, in the order they're tried. */
   engines: { name: string; available: boolean }[];
+}
+
+export interface HistoryRecipe {
+  id: number;
+  title: string;
+  owner: string | null;
+  deleted: boolean;
+  versions: number;
+  last_changed_by: string;
+  last_changed_at: string;
+}
+
+export interface VersionSummary {
+  number: number;
+  action: string;
+  actor_id: number | null;
+  actor_name: string;
+  at: string;
+  title: string;
+  changed: string[];
+}
+
+export interface Version extends VersionSummary {
+  description: string;
+  instructions: string;
+  servings: number | null;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  source_url: string | null;
+  tags: string[];
+  lines: { name: string; quantity: number | null; unit: string | null; note: string; optional: boolean }[];
+  photo_url: string | null;
+  deleted: boolean;
+}
+
+export interface RollbackItem {
+  recipe_id: number;
+  title: string;
+  action: "restore" | "delete";
+  to_version: number | null;
+  also_undoes: string[];
 }

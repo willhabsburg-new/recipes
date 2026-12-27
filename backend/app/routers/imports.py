@@ -1,3 +1,5 @@
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
@@ -5,7 +7,9 @@ from sqlalchemy.orm import Session
 from ..auth import current_user
 from ..config import Settings, app_settings
 from ..db import get_db
+from ..models import User
 from ..schemas import AiEngineStatus, ImportDraftOut, ImportStatus, ImportTextIn, ImportUrlIn
+from ..services import ratelimit
 from ..services.importer.ai import available
 from ..services.importer.draft import RecipeDraft
 from ..services.importer.fetch import FetchError
@@ -16,6 +20,22 @@ from .ingredients import resolve_lines
 router = APIRouter(tags=["import"], dependencies=[Depends(current_user)])
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
+MAX_PER_HOUR = 60
+# reading a document or picture takes a lot of memory: one at a time
+_busy = threading.Lock()
+
+
+def _limit_imports(user: User = Depends(current_user)):
+    ratelimit.limit("imports", user.id, MAX_PER_HOUR)
+
+
+def _run(read, *args):
+    if not _busy.acquire(timeout=90):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Another import is running. Try again shortly.")
+    try:
+        return read(*args)
+    finally:
+        _busy.release()
 
 
 def _out(db: Session, draft: RecipeDraft) -> ImportDraftOut:
@@ -51,30 +71,30 @@ def import_status(settings: Settings = Depends(app_settings)):
     )
 
 
-@router.post("/import/url", response_model=ImportDraftOut)
+@router.post("/import/url", response_model=ImportDraftOut, dependencies=[Depends(_limit_imports)])
 def import_url(body: ImportUrlIn, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     try:
-        return _out(db, from_url(body.url, settings.ai))
+        return _out(db, _run(from_url, body.url, settings.ai))
     except (ImportFailed, FetchError) as e:
         raise _fail(e) from None
 
 
-@router.post("/import/file", response_model=ImportDraftOut)
+@router.post("/import/file", response_model=ImportDraftOut, dependencies=[Depends(_limit_imports)])
 async def import_file(file: UploadFile, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     data = await file.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That file is larger than 25 MB")
     try:
         # OCR and the AI take a while: off the event loop, so the app stays usable meanwhile
-        draft = await run_in_threadpool(from_file, file.filename or "", data, settings.ai)
+        draft = await run_in_threadpool(_run, from_file, file.filename or "", data, settings.ai)
         return _out(db, draft)
     except ImportFailed as e:
         raise _fail(e) from None
 
 
-@router.post("/import/text", response_model=ImportDraftOut)
+@router.post("/import/text", response_model=ImportDraftOut, dependencies=[Depends(_limit_imports)])
 def import_text(body: ImportTextIn, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     try:
-        return _out(db, from_text(body.text, settings.ai))
+        return _out(db, _run(from_text, body.text, settings.ai))
     except ImportFailed as e:
         raise _fail(e) from None

@@ -1,4 +1,13 @@
+import io
+
 from conftest import ingredient_id, make_recipe
+from PIL import Image
+
+
+def picture(size=(2000, 1000)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, "green").save(out, "PNG")
+    return out.getvalue()
 
 
 def test_crud_and_text_search(client):
@@ -43,14 +52,14 @@ def test_unknown_ingredient_or_unit_rejected(client):
                        ).status_code == 422
 
 
-def test_photo_upload(client, settings):
+def test_photo_upload(client):
     recipe = make_recipe(client, "Toast", ["bread"])
-    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+    png = picture()
     r = client.post(f"/api/recipes/{recipe['id']}/photo", files={"file": ("t.png", png, "image/png")})
     assert r.status_code == 200
     url = r.json()["photo_url"]
-    assert client.get(url).content == png
+    stored = client.get(url)
+    assert stored.headers["content-type"] == "image/webp"
+    assert Image.open(io.BytesIO(stored.content)).size == (1600, 800)  # shrunk
     assert client.post(f"/api/recipes/{recipe['id']}/photo",
-                       files={"file": ("t.txt", b"hi", "text/plain")}).status_code == 415
-    client.delete(f"/api/recipes/{recipe['id']}")
-    assert not list(settings.photos_dir.iterdir())
+                       files={"file": ("t.png", b"not really a picture", "image/png")}).status_code == 415

@@ -1,38 +1,63 @@
-"""Snapshot the SQLite database (safe while the app is running) and keep the last N copies.
+"""Save an encrypted copy of the database on this computer and keep the last N.
 
-    python deploy/backup.py [--keep 14] [--dest backend/data/backups]
+    BACKUP_DATABASE_URL=postgresql://... BACKUP_PASSPHRASE_FILE=~/.config/recipe-box/passphrase \
+        python deploy/backup.py [--keep 14] [--dest ~/recipe-backups]
+
+Needs pg_dump (at least as new as the server's PostgreSQL) and gpg. To restore, see DEPLOY.md.
 """
 
 import argparse
 import os
-import sqlite3
+import subprocess
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit, urlunsplit
 
-BACKEND = Path(__file__).resolve().parents[1] / "backend"
+
+def connection(url: str) -> tuple[str, dict]:
+    """Take the password out of the URL, so it doesn't show in the list of processes."""
+    parts = urlsplit(url.replace("postgresql+psycopg://", "postgresql://"))
+    env = dict(os.environ)
+    if parts.password:
+        env["PGPASSWORD"] = unquote(parts.password)
+    netloc = f"{parts.username}@{parts.hostname}:{parts.port or 5432}" if parts.username else parts.netloc
+    return urlunsplit(parts._replace(netloc=netloc)), env
 
 
 def main() -> None:
-    data_dir = Path(os.environ.get("RECIPE_DATA_DIR", BACKEND / "data"))
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", type=int, default=14)
-    parser.add_argument("--dest", type=Path, default=data_dir / "backups")
+    parser.add_argument("--dest", type=Path, default=Path.home() / "recipe-backups")
     args = parser.parse_args()
 
-    src = data_dir / "recipes.db"
-    if not src.exists():
-        raise SystemExit(f"No database at {src}")
-    args.dest.mkdir(parents=True, exist_ok=True)
-    target = args.dest / f"recipes-{datetime.now():%Y%m%d-%H%M%S}.db"
+    url = os.environ.get("BACKUP_DATABASE_URL")
+    passphrase = Path(os.environ.get("BACKUP_PASSPHRASE_FILE", "")).expanduser()
+    if not url or not passphrase.is_file():
+        raise SystemExit("Set BACKUP_DATABASE_URL and BACKUP_PASSPHRASE_FILE.")
+    url, env = connection(url)
 
-    with sqlite3.connect(src) as source, sqlite3.connect(target) as out:
-        source.backup(out)
+    os.umask(0o077)  # readable only by you
+    args.dest.mkdir(parents=True, exist_ok=True)
+    target = args.dest / f"recipes-{datetime.now():%Y%m%d-%H%M%S}.dump.gpg"
+    partial = target.with_suffix(".partial")
+    dump = subprocess.Popen(
+        ["pg_dump", "--format=custom", "--schema=public", "--no-owner", "--no-privileges", f"--dbname={url}"],
+        stdout=subprocess.PIPE, env=env,
+    )
+    encrypt = subprocess.run(
+        ["gpg", "--batch", "--yes", "--symmetric", "--cipher-algo", "AES256", "--pinentry-mode", "loopback",
+         "--passphrase-file", str(passphrase), "--output", str(partial)],
+        stdin=dump.stdout,
+    )
+    dump.stdout.close()
+    if dump.wait() != 0 or encrypt.returncode != 0:
+        partial.unlink(missing_ok=True)
+        raise SystemExit("Backup failed; nothing was saved or removed.")
+    partial.rename(target)
     print(f"Backed up to {target}")
 
-    old = sorted(args.dest.glob("recipes-*.db"))[: -args.keep]
-    for f in old:
-        f.unlink()
-    # photos aren't in the database; they live in data/photos and should be in your normal file backups
+    for old in sorted(args.dest.glob("recipes-*.dump.gpg"))[: -args.keep]:
+        old.unlink()
 
 
 if __name__ == "__main__":

@@ -47,7 +47,8 @@ export default defineConfig({
   ],
   server: {
     host: true,
-    proxy: { "/api": "http://127.0.0.1:8000" },
+    // keep the Host header, which the API compares with the Origin of requests that change things
+    proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },
   },
   test: {
     environment: "jsdom",

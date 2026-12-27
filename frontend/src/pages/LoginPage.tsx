@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { post } from "../api/client";
 import { Button, ErrorNote, Field, Input } from "../components/ui";
+import { clearOfflineData } from "../lib/offline";
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -21,9 +22,17 @@ export function LoginPage() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const login = useMutation({
-    mutationFn: () => post("/auth/login", { email, password }),
-    onSuccess: () => qc.resetQueries(),
+    mutationFn: () => post("/auth/login", { email, password, code: code || null }),
+    onSuccess: async () => {
+      await clearOfflineData();
+      qc.resetQueries();
+    },
+    onError: (e) => {
+      if (e.message.includes("authenticator")) setNeedsCode(true);
+    },
   });
 
   function submit(e: FormEvent) {
@@ -42,6 +51,12 @@ export function LoginPage() {
           <Input type="password" autoComplete="current-password" required
             value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
+        {needsCode && (
+          <Field label="6-digit code">
+            <Input inputMode="numeric" autoComplete="one-time-code" autoFocus required maxLength={12}
+              value={code} onChange={(e) => setCode(e.target.value)} />
+          </Field>
+        )}
         <ErrorNote error={login.error} />
         <Button type="submit" variant="primary" className="w-full" disabled={login.isPending}>
           Sign in
@@ -71,8 +86,8 @@ export function SetupPage() {
           <Input type="text" inputMode="email" autoComplete="username" autoCapitalize="none" required
             value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <Field label="Password" hint="At least 8 characters.">
-          <Input type="password" autoComplete="new-password" minLength={8} required
+        <Field label="Password" hint="At least 12 characters.">
+          <Input type="password" autoComplete="new-password" minLength={12} required
             value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <ErrorNote error={setup.error} />

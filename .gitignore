@@ -4,7 +4,8 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 frontend/node_modules/
-frontend/dist/
 frontend/dev-dist/
 *.tsbuildinfo
 /.venv/
+config.ini
+# frontend/dist is committed: Render serves it as is

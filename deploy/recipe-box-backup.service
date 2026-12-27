@@ -1,7 +1,12 @@
 [Unit]
 Description=Will's Recipes database backup
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=oneshot
+# EDIT: your account, and the paths to the project
 User=will
+# holds BACKUP_DATABASE_URL and BACKUP_PASSPHRASE_FILE; see DEPLOY.md
+EnvironmentFile=/home/will/.config/recipe-box/backup.env
 ExecStart=/home/will/code/recipe/backend/.venv/bin/python /home/will/code/recipe/deploy/backup.py

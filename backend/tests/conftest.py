@@ -1,17 +1,36 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
-from app.config import Settings
-from app.services.importer.ai import AiSettings, Backend
+from app.config import Settings, sqlalchemy_url
 from app.main import create_app
+from app.services import ratelimit
+from app.services.importer.ai import AiSettings, Backend
 
-ADMIN = {"name": "Admin", "email": "admin@home", "password": "password123"}
+# a throwaway database: everything in it is wiped before each test
+TEST_DATABASE_URL = sqlalchemy_url(
+    os.environ.get("RECIPE_TEST_DATABASE_URL", "postgresql://recipe:recipe@127.0.0.1:5432/recipe_test"))
+
+ADMIN = {"name": "Admin", "email": "admin@home", "password": "password12345"}
+KID = {"name": "Kid", "email": "kid@home", "password": "kidpassword12"}
 
 
 @pytest.fixture
-def settings(tmp_path):
-    return Settings(data_dir=tmp_path, database_url=f"sqlite:///{tmp_path / 'test.db'}",
-                    frontend_dist=tmp_path / "no-dist", cookie_secure=False,
+def database():
+    engine = create_engine(TEST_DATABASE_URL)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    engine.dispose()
+    ratelimit.reset()
+    return TEST_DATABASE_URL
+
+
+@pytest.fixture
+def settings(tmp_path, database):
+    return Settings(database_url=database, frontend_dist=tmp_path / "no-dist", cookie_secure=False,
                     # nothing listens on port 9, so the AI helper reads as unavailable unless a test fakes it
                     ai=AiSettings((
                         Backend("llamacpp", "http://127.0.0.1:9", timeout=5),
@@ -30,6 +49,12 @@ def client(anon):
     """Signed in as the admin created during first-run setup."""
     assert anon.post("/api/auth/setup", json=ADMIN).status_code == 201
     return anon
+
+
+def sign_in(client, who: dict) -> None:
+    client.cookies.clear()
+    r = client.post("/api/auth/login", json={"email": who["email"], "password": who["password"]})
+    assert r.status_code == 200, r.text
 
 
 def ingredient_id(client, name: str) -> int:

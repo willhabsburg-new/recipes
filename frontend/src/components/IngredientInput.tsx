@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { ApiError, get, post, qs } from "../api/client";
+import { useIsAdmin } from "../api/hooks";
 import type { CheckResult, Ingredient, Suggestion } from "../api/types";
 import { useDebounced } from "../lib/useDebounced";
 import { Icon } from "./Icon";
@@ -49,6 +50,8 @@ export function IngredientInput({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remember, setRemember] = useState(true);
+  // a remembered spelling changes search and imports for everyone, so only admins can add one
+  const canRemember = useIsAdmin();
 
   // follow external changes (row reset, parsed line resolved elsewhere)
   useEffect(() => {
@@ -103,7 +106,7 @@ export function IngredientInput({
   async function chooseCorrection(ingredient: Ingredient) {
     const typo = trimmed;
     choose(ingredient);
-    if (remember && typo) {
+    if (canRemember && remember && typo) {
       try {
         await post(`/ingredients/${ingredient.id}/aliases`, { alias: typo });
         qc.invalidateQueries({ queryKey: ["suggest"] });
@@ -278,10 +281,12 @@ export function IngredientInput({
                   </button>
                 ))}
               </div>
-              <label className="mt-2 flex items-center gap-2 text-xs text-muted">
-                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                Remember “{trimmed}” as another spelling
-              </label>
+              {canRemember && (
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                  Remember “{trimmed}” as another spelling
+                </label>
+              )}
             </>
           )}
           {allowCreate && (

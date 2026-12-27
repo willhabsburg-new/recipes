@@ -1,6 +1,12 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .auth import MAX_PASSWORD, MIN_PASSWORD
+
+NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)]
+AnyPassword = Annotated[str, Field(max_length=MAX_PASSWORD)]
 
 
 class ORM(BaseModel):
@@ -14,17 +20,21 @@ class UserOut(ORM):
     name: str
     email: str
     is_admin: bool
+    is_active: bool = True
+    two_factor_enabled: bool = Field(default=False, validation_alias="totp_enabled")
+    needs_two_factor: bool = False
 
 
 class LoginIn(BaseModel):
     email: str = Field(min_length=1, max_length=255)
-    password: str
+    password: AnyPassword
+    code: str | None = Field(default=None, max_length=12)
 
 
 class SetupIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=8)
+    password: NewPassword
 
 
 class UserCreate(SetupIn):
@@ -34,12 +44,28 @@ class UserCreate(SetupIn):
 class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     is_admin: bool | None = None
-    password: str | None = Field(default=None, min_length=8)
+    password: NewPassword | None = None
+    is_active: bool | None = None
+    reset_two_factor: bool = False
 
 
 class PasswordChange(BaseModel):
-    current_password: str
-    new_password: str = Field(min_length=8)
+    current_password: AnyPassword
+    new_password: NewPassword
+
+
+class TwoFactorStart(BaseModel):
+    password: AnyPassword
+
+
+class TwoFactorStartOut(BaseModel):
+    secret: str
+    uri: str
+    qr: str
+
+
+class TwoFactorConfirm(BaseModel):
+    code: str = Field(max_length=12)
 
 
 class AuthStatus(BaseModel):
@@ -154,14 +180,22 @@ class RecipeLineOut(ORM):
 
 class RecipeIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
-    instructions: str = ""
+    description: str = Field(default="", max_length=2000)
+    instructions: str = Field(default="", max_length=20000)
     servings: int | None = Field(default=None, ge=1)
     prep_minutes: int | None = Field(default=None, ge=0)
     cook_minutes: int | None = Field(default=None, ge=0)
     source_url: str | None = Field(default=None, max_length=500)
-    tags: list[str] = []
-    lines: list[RecipeLineIn] = []
+    tags: list[str] = Field(default=[], max_length=20)
+    lines: list[RecipeLineIn] = Field(default=[], max_length=100)
+
+    @field_validator("source_url")
+    @classmethod
+    def web_links_only(cls, url: str | None) -> str | None:
+        url = (url or "").strip()
+        if url and not url.lower().startswith(("http://", "https://")):
+            raise ValueError("The source link must start with http:// or https://")
+        return url or None
 
     @field_validator("tags")
     @classmethod
@@ -189,6 +223,7 @@ class RecipeOut(RecipeSummary):
     source_url: str | None
     created_by: str | None
     lines: list[RecipeLineOut]
+    can_edit: bool = False
 
 
 class TagOut(BaseModel):
@@ -262,3 +297,64 @@ class ImportStatus(BaseModel):
     ai_model: str | None
     # every configured engine, in the order they're tried
     engines: list[AiEngineStatus] = []
+
+
+# --- history (admins only) ---
+
+class HistoryRecipe(BaseModel):
+    id: int
+    title: str
+    owner: str | None
+    deleted: bool
+    versions: int
+    last_changed_by: str
+    last_changed_at: datetime
+
+
+class VersionSummary(BaseModel):
+    number: int
+    action: str
+    actor_id: int | None
+    actor_name: str
+    at: datetime
+    title: str
+    # which fields differ from the version before
+    changed: list[str]
+
+
+class VersionLine(BaseModel):
+    name: str
+    quantity: float | None
+    unit: str | None
+    note: str
+    optional: bool
+
+
+class VersionOut(VersionSummary):
+    description: str
+    instructions: str
+    servings: int | None
+    prep_minutes: int | None
+    cook_minutes: int | None
+    source_url: str | None
+    tags: list[str]
+    lines: list[VersionLine]
+    photo_url: str | None
+    deleted: bool
+
+
+class RollbackIn(BaseModel):
+    user_id: int
+    since: datetime
+    # list what would happen without doing it
+    dry_run: bool = True
+
+
+class RollbackItem(BaseModel):
+    recipe_id: int
+    title: str
+    # "restore" to an earlier version, or "delete" one that didn't exist before
+    action: str
+    to_version: int | None
+    # other people's later changes to this recipe that would also be undone
+    also_undoes: list[str]

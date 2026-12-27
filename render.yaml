@@ -1,0 +1,38 @@
+# Render Blueprint: the whole web service, as code. See DEPLOY.md.
+# The database is on Supabase, not Render.
+services:
+  - type: web
+    name: wills-recipes
+    runtime: python
+    plan: free
+    buildCommand: ./render-build.sh
+    # one process: the ingredient matcher and the rate limits live in its memory.
+    # env -u keeps the owner's database password out of the running app.
+    # --no-proxy-headers: the app reads X-Forwarded-For itself (RECIPE_PROXY_HOPS)
+    startCommand: cd backend && exec env -u MIGRATE_DATABASE_URL uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      # Supabase "Session pooler" connection strings, with ?sslmode=require on the end.
+      # Paste them in the Render dashboard; never commit them.
+      # The restricted recipe_app login, printed by `python -m app.manage setup-app-role`:
+      - key: DATABASE_URL
+        sync: false
+      # The owner (postgres) login, used only by the build to update the tables:
+      - key: MIGRATE_DATABASE_URL
+        sync: false
+      - key: RECIPE_COOKIE_SECURE
+        value: "true"
+      - key: RECIPE_AUTO_MIGRATE
+        value: "false"
+      - key: RECIPE_WEB_SETUP
+        value: "false"
+      - key: RECIPE_ADMIN_2FA
+        value: "true"
+      # proxies that add to X-Forwarded-For. Check after the first deploy (DEPLOY.md)
+      - key: RECIPE_PROXY_HOPS
+        value: "1"
+      # no AI helper here: it won't fit in the free instance
+      - key: RECIPE_OLLAMA_MODEL
+        value: "off"

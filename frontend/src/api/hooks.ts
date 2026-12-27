@@ -13,6 +13,12 @@ export function useMe(): User {
   return data!.user!;
 }
 
+/** Whether the signed-in user can use admin features right now. */
+export function useIsAdmin(): boolean {
+  const user = useAuth().data?.user;
+  return Boolean(user?.is_admin && !user.needs_two_factor);
+}
+
 export function useUnits() {
   return useQuery({ queryKey: ["units"], queryFn: () => get<Units>("/units"), staleTime: Infinity });
 }

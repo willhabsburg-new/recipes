@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { del, get, patch, post, qs } from "../api/client";
-import { useMe, useUnits } from "../api/hooks";
+import { useIsAdmin, useUnits } from "../api/hooks";
 import type { DuplicatePair, Ingredient, IngredientDetail } from "../api/types";
 import { Icon } from "../components/Icon";
 import { IngredientInput } from "../components/IngredientInput";
@@ -10,18 +10,18 @@ import { Button, Card, cx, Empty, ErrorNote, IconButton, Input, Loading, PageHea
 import { useDebounced } from "../lib/useDebounced";
 
 export function IngredientsPage() {
-  const me = useMe();
+  const isAdmin = useIsAdmin();
   const [tab, setTab] = useState<"all" | "duplicates">("all");
   const dupes = useQuery({
     queryKey: ["ingredients", "duplicates"],
     queryFn: () => get<DuplicatePair[]>("/ingredients/duplicates"),
-    enabled: me.is_admin,
+    enabled: isAdmin,
   });
 
   return (
     <div>
       <PageHeader title="Ingredients" />
-      {me.is_admin && (
+      {isAdmin && (
         <div className="mb-4 inline-flex rounded-xl bg-surface-2 p-1" role="tablist">
           {(["all", "duplicates"] as const).map((t) => (
             <button
@@ -171,7 +171,7 @@ function AllIngredients() {
 }
 
 function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail; onGone: () => void }) {
-  const me = useMe();
+  const isAdmin = useIsAdmin();
   const units = useUnits();
   const invalidate = useInvalidateIngredients();
   const [name, setName] = useState(ingredient.name);
@@ -188,7 +188,7 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
     <div className="space-y-4 border-t border-border bg-surface-2/40 px-4 py-4">
       <ErrorNote error={run.error} />
 
-      {me.is_admin && (
+      {isAdmin && (
         <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
           <div className="flex gap-2">
             <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" spellCheck />
@@ -210,7 +210,7 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
         </div>
       )}
 
-      {me.is_admin && (
+      {isAdmin && (
         <Toggle
           checked={ingredient.is_staple}
           onChange={(v) => run.mutate(() => patch(base, { is_staple: v }))}
@@ -224,7 +224,7 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
           {ingredient.aliases.map((a) => (
             <span key={a.id} className="flex items-center rounded-full bg-surface-2 pl-3 text-sm">
               {a.alias}
-              {me.is_admin ? (
+              {isAdmin ? (
                 <IconButton icon="x" label={`Remove ${a.alias}`} className="size-8"
                   onClick={() => run.mutate(() => del(`/ingredients/aliases/${a.id}`))} />
               ) : (
@@ -232,7 +232,7 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
               )}
             </span>
           ))}
-          <form
+          {isAdmin && <form
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
@@ -241,11 +241,11 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
           >
             <Input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="add a name"
               className="min-h-9 w-36 py-1" aria-label="Add another name" />
-          </form>
+          </form>}
         </div>
       </div>
 
-      {me.is_admin && (
+      {isAdmin && (
         <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
           <IngredientInput
             value={mergeInto}
@@ -268,7 +268,7 @@ function IngredientEditor({ ingredient, onGone }: { ingredient: IngredientDetail
         </div>
       )}
 
-      {me.is_admin && ingredient.recipe_count === 0 && (
+      {isAdmin && ingredient.recipe_count === 0 && (
         <Button variant="danger" icon="trash" disabled={run.isPending}
           onClick={() => confirm(`Delete “${ingredient.name}”?`) && run.mutate(() => del(base).then(onGone))}>
           Delete ingredient

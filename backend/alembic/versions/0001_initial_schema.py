@@ -2,14 +2,14 @@
 
 Revision ID: 0001
 Revises: 
-Create Date: 2026-10-25 17:37:39.506278
+Create Date: 2026-12-27 08:18:21.220471
 
 """
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = '0001'
@@ -30,9 +30,29 @@ def upgrade() -> None:
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
-    with op.batch_alter_table('ingredients', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_ingredients_canonical_name'), ['canonical_name'], unique=True)
-
+    op.create_index(op.f('ix_ingredients_canonical_name'), 'ingredients', ['canonical_name'], unique=True)
+    op.create_table('login_failures',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('email', sa.String(length=255), nullable=False),
+    sa.Column('ip', sa.String(length=64), nullable=False),
+    sa.Column('at', sa.DateTime(timezone=True), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_login_failures_email'), 'login_failures', ['email'], unique=False)
+    op.create_index(op.f('ix_login_failures_ip'), 'login_failures', ['ip'], unique=False)
+    op.create_table('recipe_versions',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('recipe_id', sa.Integer(), nullable=False),
+    sa.Column('number', sa.Integer(), nullable=False),
+    sa.Column('action', sa.String(length=20), nullable=False),
+    sa.Column('actor_id', sa.Integer(), nullable=True),
+    sa.Column('actor_name', sa.String(length=100), nullable=False),
+    sa.Column('at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('snapshot', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_recipe_versions_actor_id'), 'recipe_versions', ['actor_id'], unique=False)
+    op.create_index('ix_recipe_versions_recipe', 'recipe_versions', ['recipe_id', 'number'], unique=True)
     op.create_table('tags',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('name', sa.String(length=50), nullable=False),
@@ -45,12 +65,14 @@ def upgrade() -> None:
     sa.Column('email', sa.String(length=255), nullable=False),
     sa.Column('password_hash', sa.String(length=255), nullable=False),
     sa.Column('is_admin', sa.Boolean(), nullable=False),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('totp_secret', sa.String(length=64), nullable=True),
+    sa.Column('totp_enabled', sa.Boolean(), nullable=False),
+    sa.Column('totp_last_step', sa.Integer(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
-    with op.batch_alter_table('users', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_users_email'), ['email'], unique=True)
-
+    op.create_index(op.f('ix_users_email'), 'users', ['email'], unique=True)
     op.create_table('ingredient_aliases',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('alias', sa.String(length=120), nullable=False),
@@ -58,10 +80,8 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['ingredient_id'], ['ingredients.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id')
     )
-    with op.batch_alter_table('ingredient_aliases', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_ingredient_aliases_alias'), ['alias'], unique=True)
-        batch_op.create_index(batch_op.f('ix_ingredient_aliases_ingredient_id'), ['ingredient_id'], unique=False)
-
+    op.create_index(op.f('ix_ingredient_aliases_alias'), 'ingredient_aliases', ['alias'], unique=True)
+    op.create_index(op.f('ix_ingredient_aliases_ingredient_id'), 'ingredient_aliases', ['ingredient_id'], unique=False)
     op.create_table('ingredient_distinct_pairs',
     sa.Column('a_id', sa.Integer(), nullable=False),
     sa.Column('b_id', sa.Integer(), nullable=False),
@@ -78,13 +98,16 @@ def upgrade() -> None:
     sa.Column('prep_minutes', sa.Integer(), nullable=True),
     sa.Column('cook_minutes', sa.Integer(), nullable=True),
     sa.Column('source_url', sa.String(length=500), nullable=True),
-    sa.Column('photo_path', sa.String(length=200), nullable=True),
+    sa.Column('photo_id', sa.String(length=36), nullable=True),
     sa.Column('created_by', sa.Integer(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('deleted_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('search', postgresql.TSVECTOR(), nullable=True),
     sa.ForeignKeyConstraint(['created_by'], ['users.id'], ondelete='SET NULL'),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_index('ix_recipes_search', 'recipes', ['search'], unique=False, postgresql_using='gin')
     op.create_table('sessions',
     sa.Column('token_hash', sa.String(length=64), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
@@ -93,9 +116,7 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('token_hash')
     )
-    with op.batch_alter_table('sessions', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_sessions_user_id'), ['user_id'], unique=False)
-
+    op.create_index(op.f('ix_sessions_user_id'), 'sessions', ['user_id'], unique=False)
     op.create_table('recipe_ingredients',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('recipe_id', sa.Integer(), nullable=False),
@@ -109,10 +130,21 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['recipe_id'], ['recipes.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id')
     )
-    with op.batch_alter_table('recipe_ingredients', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_recipe_ingredients_ingredient_id'), ['ingredient_id'], unique=False)
-        batch_op.create_index(batch_op.f('ix_recipe_ingredients_recipe_id'), ['recipe_id'], unique=False)
-
+    op.create_index(op.f('ix_recipe_ingredients_ingredient_id'), 'recipe_ingredients', ['ingredient_id'], unique=False)
+    op.create_index(op.f('ix_recipe_ingredients_recipe_id'), 'recipe_ingredients', ['recipe_id'], unique=False)
+    op.create_table('recipe_photos',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('recipe_id', sa.Integer(), nullable=False),
+    sa.Column('content_type', sa.String(length=40), nullable=False),
+    sa.Column('data', sa.LargeBinary(), nullable=False),
+    sa.Column('size', sa.Integer(), nullable=False),
+    sa.Column('uploaded_by', sa.Integer(), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.ForeignKeyConstraint(['recipe_id'], ['recipes.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_recipe_photos_recipe_id'), 'recipe_photos', ['recipe_id'], unique=False)
+    op.create_index(op.f('ix_recipe_photos_uploaded_by'), 'recipe_photos', ['uploaded_by'], unique=False)
     op.create_table('recipe_tags',
     sa.Column('recipe_id', sa.Integer(), nullable=False),
     sa.Column('tag_id', sa.Integer(), nullable=False),
@@ -121,42 +153,52 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('recipe_id', 'tag_id')
     )
     # ### end Alembic commands ###
-    # full-text index, maintained by app.services.fts
-    op.execute(
-        "CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5("
-        "title, description, instructions, ingredients, tags, "
-        "tokenize='porter unicode61 remove_diacritics 2')"
-    )
+    # recipes and recipe_photos point at each other, so this one is added after both exist
+    op.create_foreign_key('fk_recipes_photo', 'recipes', 'recipe_photos', ['photo_id'], ['id'])
+    # history is append-only, whoever is connected. (The app's database role also lacks the
+    # privilege; see app/services/dbsecurity.py)
+    op.execute("""
+        CREATE FUNCTION refuse_history_change() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+        END $$
+    """)
+    for table in ('recipe_versions', 'recipe_photos'):
+        op.execute(f"CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table} "
+                   "FOR EACH ROW EXECUTE FUNCTION refuse_history_change()")
+        op.execute(f"CREATE TRIGGER {table}_no_truncate BEFORE TRUNCATE ON {table} "
+                   "FOR EACH STATEMENT EXECUTE FUNCTION refuse_history_change()")
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.execute("DROP TABLE IF EXISTS recipes_fts")
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_constraint('fk_recipes_photo', 'recipes', type_='foreignkey')
     op.drop_table('recipe_tags')
-    with op.batch_alter_table('recipe_ingredients', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_recipe_ingredients_recipe_id'))
-        batch_op.drop_index(batch_op.f('ix_recipe_ingredients_ingredient_id'))
-
+    op.drop_index(op.f('ix_recipe_photos_uploaded_by'), table_name='recipe_photos')
+    op.drop_index(op.f('ix_recipe_photos_recipe_id'), table_name='recipe_photos')
+    op.drop_table('recipe_photos')
+    op.drop_index(op.f('ix_recipe_ingredients_recipe_id'), table_name='recipe_ingredients')
+    op.drop_index(op.f('ix_recipe_ingredients_ingredient_id'), table_name='recipe_ingredients')
     op.drop_table('recipe_ingredients')
-    with op.batch_alter_table('sessions', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_sessions_user_id'))
-
+    op.drop_index(op.f('ix_sessions_user_id'), table_name='sessions')
     op.drop_table('sessions')
+    op.drop_index('ix_recipes_search', table_name='recipes', postgresql_using='gin')
     op.drop_table('recipes')
     op.drop_table('ingredient_distinct_pairs')
-    with op.batch_alter_table('ingredient_aliases', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_ingredient_aliases_ingredient_id'))
-        batch_op.drop_index(batch_op.f('ix_ingredient_aliases_alias'))
-
+    op.drop_index(op.f('ix_ingredient_aliases_ingredient_id'), table_name='ingredient_aliases')
+    op.drop_index(op.f('ix_ingredient_aliases_alias'), table_name='ingredient_aliases')
     op.drop_table('ingredient_aliases')
-    with op.batch_alter_table('users', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_users_email'))
-
+    op.drop_index(op.f('ix_users_email'), table_name='users')
     op.drop_table('users')
     op.drop_table('tags')
-    with op.batch_alter_table('ingredients', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_ingredients_canonical_name'))
-
+    op.drop_index('ix_recipe_versions_recipe', table_name='recipe_versions')
+    op.drop_index(op.f('ix_recipe_versions_actor_id'), table_name='recipe_versions')
+    op.drop_table('recipe_versions')
+    op.drop_index(op.f('ix_login_failures_ip'), table_name='login_failures')
+    op.drop_index(op.f('ix_login_failures_email'), table_name='login_failures')
+    op.drop_table('login_failures')
+    op.drop_index(op.f('ix_ingredients_canonical_name'), table_name='ingredients')
     op.drop_table('ingredients')
+    op.execute("DROP FUNCTION refuse_history_change()")
     # ### end Alembic commands ###

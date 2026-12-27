@@ -10,14 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Will's Recipes</title>
-    <script>
-      // apply the saved theme before first paint to avoid a light flash
-      try {
-        var t = localStorage.getItem("theme") || "dark";
-        if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        document.documentElement.dataset.theme = t;
-      } catch (e) {}
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

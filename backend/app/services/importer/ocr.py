@@ -18,6 +18,7 @@ _SIGNATURES = (b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"BM", b"II*\x00", b"MM\x00
 MIN_TEXT = 40  # fewer characters than this isn't a recipe
 TIMEOUT = 120
 MAX_IMAGES = 10  # per document
+MAX_PIXELS = 40_000_000  # decoding more would use too much of a small server's memory
 MIN_EDGE = 300  # anything smaller is a logo or an icon
 # (longest edge, Tesseract thresholding method). No single setting reads everything: the default
 # (0) handles white-on-colour headings, Sauvola (2) handles shadows and creases in photos of paper,
@@ -34,7 +35,8 @@ class UnreadableDocument(Exception):
     pass
 
 
-NOT_INSTALLED = "Reading pictures needs Tesseract, which isn't installed on the server (sudo apt install tesseract-ocr)."
+NOT_INSTALLED = ("Reading pictures isn't available on this server. It needs Tesseract "
+                 "(sudo apt install tesseract-ocr).")
 
 
 def _binary() -> str:
@@ -57,6 +59,8 @@ def _prepare(data: bytes, size: int = READINGS[0][0]) -> bytes | None:
     """A clean greyscale PNG for Tesseract, or None if it isn't a usable picture."""
     try:
         with Image.open(io.BytesIO(data)) as source:
+            if source.width * source.height > MAX_PIXELS:
+                return None
             img = ImageOps.exif_transpose(source).convert("L")
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None

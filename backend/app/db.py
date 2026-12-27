@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
@@ -16,16 +16,8 @@ def init_engine(url: str) -> Engine:
     global _engine, _SessionLocal
     if _engine is not None:
         _engine.dispose()
-    _engine = create_engine(url, connect_args={"check_same_thread": False})
-
-    @event.listens_for(_engine, "connect")
-    def _sqlite_pragmas(dbapi_conn, _record):
-        cur = dbapi_conn.cursor()
-        cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA foreign_keys=ON")
-        cur.execute("PRAGMA busy_timeout=5000")
-        cur.close()
-
+    # a small pool: Supabase's free pooler has few connections. pre_ping drops ones it closed
+    _engine = create_engine(url, pool_size=5, max_overflow=5, pool_pre_ping=True, pool_recycle=300)
     _SessionLocal = sessionmaker(_engine, expire_on_commit=False)
     return _engine
 

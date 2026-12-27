@@ -1,0 +1,19 @@
+; Settings for your own computer. Copy to config.ini and edit:
+;   cp config.ini.sample config.ini
+;   chmod 600 config.ini        (it contains a password - keep it private)
+;
+; Do NOT commit config.ini to git. Commit only this .sample file.
+; On Render these come from environment variables, which always win over this file.
+
+[database]
+; The development database made by `make db`
+host     = localhost
+port     = 5432
+user     = recipe
+password = recipe
+name     = recipes
+
+; Or, instead of the five lines above, one connection string:
+;   url = postgresql://user:password@host:5432/dbname?sslmode=require
+; Think twice before putting the live (Supabase) owner URL here: `make dev` would then
+; work on the live recipes. DEPLOY.md types it at a prompt instead.

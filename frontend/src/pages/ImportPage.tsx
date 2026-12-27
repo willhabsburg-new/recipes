@@ -137,7 +137,7 @@ export function ImportPage() {
           {status.data && !status.data.ocr_available && source === "file" && (
             <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">
               <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warn" />
-              Photos and scans can't be read until Tesseract is installed on the server.
+              Photos and scans can't be read on this server.
             </p>
           )}
           {status.data?.ai_available && status.data.engines.length > 1 && (

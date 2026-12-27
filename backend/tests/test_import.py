@@ -353,13 +353,14 @@ def test_ai_settings_from_env(monkeypatch):
 def test_photo_from_url(client, monkeypatch):
     from app.routers import recipes as recipes_router
     from conftest import make_recipe
+    from test_recipes import picture
 
-    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+    png = picture((400, 300))
     monkeypatch.setattr(recipes_router, "fetch", lambda url, max_bytes: (png, "image/png", url))
     recipe = make_recipe(client, "Toast", ["bread"])
     r = client.post(f"/api/recipes/{recipe['id']}/photo-url", json={"url": "https://example.com/toast.png"})
     assert r.status_code == 200
-    assert client.get(r.json()["photo_url"]).content == png
+    assert client.get(r.json()["photo_url"]).headers["content-type"] == "image/webp"
 
     monkeypatch.setattr(recipes_router, "fetch", lambda url, max_bytes: (b"<html>", "text/html", url))
     r = client.post(f"/api/recipes/{recipe['id']}/photo-url", json={"url": "https://example.com/page"})

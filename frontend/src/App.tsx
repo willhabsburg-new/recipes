@@ -14,6 +14,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 // the heavier pages (drag-and-drop editor, markdown renderer) load on demand
 const RecipeEditPage = lazy(() => import("./pages/RecipeEditPage").then((m) => ({ default: m.RecipeEditPage })));
 const RecipeViewPage = lazy(() => import("./pages/RecipeViewPage").then((m) => ({ default: m.RecipeViewPage })));
+const HistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.HistoryPage })));
+const RecipeHistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.RecipeHistoryPage })));
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/", label: "Cook", icon: "search", end: true },
@@ -76,6 +78,8 @@ export default function App() {
             <Route path="/recipes/:id" element={<RecipeViewPage />} />
             <Route path="/recipes/:id/edit" element={<RecipeEditPage />} />
             <Route path="/ingredients" element={<IngredientsPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/history/:id" element={<RecipeHistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

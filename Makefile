@@ -3,7 +3,7 @@ PY := $(VENV)/bin/python
 HOST ?= 127.0.0.1
 PORT ?= 8000
 
-.PHONY: install install-prod dev dev-api dev-web build test test-api test-web run backup icons
+.PHONY: install install-prod db migrate dev dev-api dev-web build test test-api test-web run backup icons
 
 install: $(VENV)
 	$(VENV)/bin/pip install -q -r backend/requirements-dev.txt
@@ -16,6 +16,14 @@ install-prod: $(VENV)
 
 $(VENV):
 	python3 -m venv $(VENV)
+
+# Local development databases (needs PostgreSQL installed)
+db:
+	sudo ./deploy/setup_dev_db.sh
+
+# Create or update tables in the database named by DATABASE_URL
+migrate:
+	cd backend && .venv/bin/python -m app.manage migrate
 
 # API on :8000 with reload, Vite on :5173 proxying /api to it. Open http://localhost:5173
 dev:

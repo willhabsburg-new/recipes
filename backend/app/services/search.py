@@ -51,6 +51,8 @@ def search_by_ingredients(
     stmt = (
         select(ri.recipe_id, required_n.label("required"), matched_n.label("matched"))
         .join(Ingredient, Ingredient.id == ri.ingredient_id)
+        .join(Recipe, Recipe.id == ri.recipe_id)
+        .where(Recipe.deleted_at.is_(None))
         .group_by(ri.recipe_id)
         .having(any_hit_n >= 1)
         .having(required_n - matched_n <= max_missing)

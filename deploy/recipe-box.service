@@ -2,13 +2,16 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now recipe-box
 [Unit]
 Description=Will's Recipes
-After=network.target
+After=network.target postgresql.service
 
 [Service]
 # EDIT: the account that owns the checkout
 User=will
 # EDIT: where the project lives
 WorkingDirectory=/home/will/code/recipe/backend
+
+# EDIT: the database. To keep the password out of this file, use EnvironmentFile= instead
+Environment=DATABASE_URL=postgresql://recipe:recipe@127.0.0.1:5432/recipes
 
 # EDIT: the port to serve on
 Environment=RECIPE_PORT=8000

@@ -22,10 +22,10 @@ def test_login_logout(client):
 
 
 def test_family_member_permissions(client):
-    r = client.post("/api/users", json={"name": "Kid", "email": "kid@home", "password": "kidpassword"})
+    r = client.post("/api/users", json={"name": "Kid", "email": "kid@home", "password": "kidpassword12"})
     assert r.status_code == 201
     client.post("/api/auth/logout")
-    client.post("/api/auth/login", json={"email": "kid@home", "password": "kidpassword"})
+    client.post("/api/auth/login", json={"email": "kid@home", "password": "kidpassword12"})
 
     # can add recipes and ingredients...
     assert client.post("/api/ingredients", json={"name": "dragon fruit jam", "force": True}).status_code == 201
@@ -36,12 +36,12 @@ def test_family_member_permissions(client):
 
 
 def test_change_password(client):
-    assert client.post("/api/auth/password", json={"current_password": "wrong", "new_password": "newpassword1"}
+    assert client.post("/api/auth/password", json={"current_password": "wrong", "new_password": "newpassword123"}
                        ).status_code == 400
     assert client.post("/api/auth/password",
-                       json={"current_password": ADMIN["password"], "new_password": "newpassword1"}).status_code == 204
+                       json={"current_password": ADMIN["password"], "new_password": "newpassword123"}).status_code == 204
     client.post("/api/auth/logout")
-    assert client.post("/api/auth/login", json={"email": "admin@home", "password": "newpassword1"}).status_code == 200
+    assert client.post("/api/auth/login", json={"email": "admin@home", "password": "newpassword123"}).status_code == 200
 
 
 def test_spa_fallback_and_api_404(client):
