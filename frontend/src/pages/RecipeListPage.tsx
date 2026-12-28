@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { get, qs } from "../api/client";
@@ -6,20 +7,32 @@ import { useTags } from "../api/hooks";
 import type { RecipeSummary } from "../api/types";
 import { Icon } from "../components/Icon";
 import { RecipeCard } from "../components/RecipeCard";
-import { Button, cx, Empty, ErrorNote, Input, Loading, PageHeader, Select } from "../components/ui";
+import { Button, cx, Empty, ErrorNote, Input, Loading, PageHeader, Select, Toggle } from "../components/ui";
 import { useDebounced } from "../lib/useDebounced";
+
+const MINE_FIRST_KEY = "mine-first";
+
+function loadMineFirst(): boolean {
+  try {
+    return localStorage.getItem(MINE_FIRST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function RecipeListPage() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const tag = params.getAll("tag");
-  const sort = params.get("sort") ?? "title";
+  const sort = params.get("sort") ?? "popular";
+  const [mineFirst, setMineFirst] = useState(loadMineFirst);
   const debouncedQ = useDebounced(q, 200);
   const tags = useTags();
 
   const recipes = useQuery({
-    queryKey: ["recipes", debouncedQ, tag, sort],
-    queryFn: () => get<RecipeSummary[]>(`/recipes${qs({ q: debouncedQ, tag, sort })}`),
+    queryKey: ["recipes", debouncedQ, tag, sort, mineFirst],
+    queryFn: () =>
+      get<RecipeSummary[]>(`/recipes${qs({ q: debouncedQ, tag, sort, mine_first: mineFirst || null })}`),
     placeholderData: (prev) => prev,
   });
 
@@ -30,6 +43,15 @@ export function RecipeListPage() {
       (Array.isArray(v) ? v : [v]).filter(Boolean).forEach((x) => p.append(k, x));
     }
     setParams(p, { replace: true });
+  }
+
+  function chooseMineFirst(on: boolean) {
+    setMineFirst(on);
+    try {
+      localStorage.setItem(MINE_FIRST_KEY, on ? "1" : "");
+    } catch {
+      // the choice just won't survive a reload
+    }
   }
 
   const filtering = Boolean(q || tag.length);
@@ -58,10 +80,13 @@ export function RecipeListPage() {
           />
         </div>
         <Select value={sort} onChange={(e) => update({ sort: e.target.value })} className="max-w-32" aria-label="Sort">
+          <option value="popular">Popular</option>
           <option value="title">A–Z</option>
           <option value="recent">Recent</option>
         </Select>
       </div>
+
+      <Toggle checked={mineFirst} onChange={chooseMineFirst} label="Show my recipes first" />
 
       {tags.data && tags.data.length > 0 && (
         <div className="mt-3 flex gap-2 overflow-x-auto pb-1">

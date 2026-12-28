@@ -9,3 +9,4 @@ frontend/dev-dist/
 /.venv/
 config.ini
 # frontend/dist is committed: Render serves it as is
+googleauth.json

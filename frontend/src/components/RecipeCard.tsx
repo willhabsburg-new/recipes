@@ -2,8 +2,37 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { RecipeSummary } from "../api/types";
+import { nameList } from "../lib/names";
 import { formatMinutes } from "../lib/quantity";
 import { Icon } from "./Icon";
+
+function Reactions({ recipe }: { recipe: RecipeSummary }) {
+  const names = recipe.my_rating === 1 ? ["you", ...recipe.liked_by] : recipe.liked_by;
+  return (
+    <div className="mt-2 flex items-center gap-x-3 text-xs text-muted">
+      {recipe.likes > 0 && (
+        <span className="flex min-w-0 items-center gap-1">
+          <Icon name="thumbUp" className="size-3.5 shrink-0" filled={recipe.my_rating === 1} />
+          <span className="truncate">Liked by {nameList(names, recipe.likes)}</span>
+        </span>
+      )}
+      {recipe.dislikes > 0 && (
+        <span className="flex items-center gap-1">
+          <Icon name="thumbDown" className="size-3.5" filled={recipe.my_rating === -1} />
+          {recipe.dislikes}
+          <span className="sr-only">thumbs-down</span>
+        </span>
+      )}
+      {recipe.comments > 0 && (
+        <span className="flex items-center gap-1">
+          <Icon name="comment" className="size-3.5" />
+          {recipe.comments}
+          <span className="sr-only">comments</span>
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function RecipeCard({ recipe, children }: { recipe: RecipeSummary; children?: ReactNode }) {
   return (
@@ -39,6 +68,7 @@ export function RecipeCard({ recipe, children }: { recipe: RecipeSummary; childr
             </span>
           ))}
         </div>
+        {(recipe.likes > 0 || recipe.dislikes > 0 || recipe.comments > 0) && <Reactions recipe={recipe} />}
         {children}
       </div>
     </Link>

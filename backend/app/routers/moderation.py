@@ -1,4 +1,4 @@
-"""What admins need to look at: hidden and reported recipes, and ingredient names people added."""
+"""What admins need to look at: hidden and reported recipes and comments, and ingredient names people added."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, or_, select
@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..auth import require_admin
 from ..db import get_db
-from ..models import Ingredient, Recipe, Report, User, utcnow
-from ..schemas import Queue, QueueIngredient, QueueRecipe, ReportOut
+from ..models import Comment, CommentReport, Ingredient, Recipe, Report, User, utcnow
+from ..schemas import Queue, QueueComment, QueueIngredient, QueueRecipe, ReportOut
 from ..services import moderation, versions
 
 router = APIRouter(prefix="/admin/moderation", tags=["moderation"], dependencies=[Depends(require_admin)])
@@ -28,7 +28,21 @@ def queue(db: Session = Depends(get_db)):
         .order_by(Recipe.updated_at.desc()))
     added = db.execute(select(Ingredient, User.name).outerjoin(User, User.id == Ingredient.created_by)
                        .where(Ingredient.reviewed.is_(False)).order_by(Ingredient.created_at.desc()))
+    flags: dict[int, list[str]] = {}
+    for comment_id, name in db.execute(select(CommentReport.comment_id, User.name)
+                                       .join(User, User.id == CommentReport.user_id).order_by(CommentReport.at)):
+        flags.setdefault(comment_id, []).append(name)
+    comments = db.execute(
+        select(Comment, User.name, Recipe.title)
+        .join(User, User.id == Comment.user_id).join(Recipe, Recipe.id == Comment.recipe_id)
+        # a banned person's comments are already off the site
+        .where(Recipe.deleted_at.is_(None), User.is_active,
+               or_(Comment.hidden_reason.is_not(None), Comment.id.in_(flags)))
+        .order_by(Comment.at.desc()))
     return Queue(
+        comments=[QueueComment(id=c.id, recipe_id=c.recipe_id, recipe_title=title, by=name, body=c.body,
+                               hidden_reason=c.hidden_reason, reported_by=flags.get(c.id, []))
+                  for c, name, title in comments],
         recipes=[QueueRecipe(id=r.id, title=r.title, author=r.author.name if r.author else None,
                              hidden=r.hidden_at is not None, hidden_reason=r.hidden_reason,
                              reports=reports.get(r.id, [])) for r in recipes],
@@ -53,6 +67,17 @@ def hide(recipe_id: int, db: Session = Depends(get_db)):
     recipe.hidden_reason = moderation.BY_ADMIN
     recipe.approved_hash = None
     db.execute(delete(Report).where(Report.recipe_id == recipe_id))
+    db.commit()
+
+
+@router.post("/comments/{comment_id}/approve", status_code=204)
+def approve_comment(comment_id: int, db: Session = Depends(get_db)):
+    """Show it and clear its reports. Removing one is DELETE /comments/{id}."""
+    comment = db.get(Comment, comment_id)
+    if not comment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such comment")
+    comment.hidden_reason = None
+    db.execute(delete(CommentReport).where(CommentReport.comment_id == comment_id))
     db.commit()
 
 

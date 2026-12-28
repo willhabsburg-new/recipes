@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -211,7 +211,17 @@ class RecipeIn(BaseModel):
         return list(dict.fromkeys(cleaned))
 
 
-class RecipeSummary(BaseModel):
+class Social(BaseModel):
+    likes: int = 0
+    dislikes: int = 0
+    comments: int = 0
+    # the reader's own thumb: 1 up, -1 down, 0 none
+    my_rating: int = 0
+    # a few of the other people who gave a thumbs-up, newest first
+    liked_by: list[str] = []
+
+
+class RecipeSummary(Social):
     id: int
     title: str
     description: str
@@ -397,9 +407,57 @@ class QueueIngredient(BaseModel):
     added_by: str | None
 
 
+class QueueComment(BaseModel):
+    id: int
+    recipe_id: int
+    recipe_title: str
+    by: str
+    body: str
+    hidden_reason: str | None
+    reported_by: list[str]
+
+
 class Queue(BaseModel):
     recipes: list[QueueRecipe]
     ingredients: list[QueueIngredient]
+    comments: list[QueueComment]
+
+
+# --- reviews ---
+
+class RatingIn(BaseModel):
+    value: Literal[-1, 0, 1]
+
+
+class CommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("body")
+    @classmethod
+    def not_blank(cls, body: str) -> str:
+        if not body.strip():
+            raise ValueError("Write something first")
+        return body.strip()
+
+
+class CommentOut(BaseModel):
+    id: int
+    by: str
+    body: str
+    at: datetime
+    mine: bool
+    can_delete: bool
+    hidden: bool
+    # why, for the writer and admins
+    hidden_reason: str | None = None
+
+
+class Reviews(BaseModel):
+    my_rating: int
+    # names of everyone who gave each thumb, newest first; the reader is left out
+    liked_by: list[str]
+    disliked_by: list[str]
+    comments: list[CommentOut]
 
 
 # --- export / import ---

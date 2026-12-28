@@ -80,6 +80,11 @@ def _reason(text: str, image: bytes | None, settings: Settings) -> str | None:
     return (AUTO + "; ".join(found))[:300] if found else None
 
 
+def screen_text(text: str, settings: Settings) -> str | None:
+    """Why a comment should be hidden, or None."""
+    return _reason(text, None, settings)
+
+
 def _text(recipe: Recipe) -> str:
     return "\n".join(filter(None, [
         recipe.title, recipe.description, recipe.instructions, recipe.source_url,

@@ -17,7 +17,7 @@ export function ModerationPage() {
   if (!isAdmin) return <Navigate to="/settings" replace />;
   if (queue.isPending) return <Loading />;
   if (queue.error) return <ErrorNote error={queue.error} />;
-  const { recipes, ingredients } = queue.data;
+  const { recipes, ingredients, comments } = queue.data;
 
   return (
     <div className="space-y-5">
@@ -49,6 +49,33 @@ export function ModerationPage() {
                 )}
                 <Button variant="danger" icon="trash"
                   onClick={() => confirm(`Delete “${r.title}”?`) && run.mutate(() => del(`/recipes/${r.id}`))}>
+                  Delete
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card className="p-4">
+        <h2 className="mb-1 font-semibold">Hidden and reported comments</h2>
+        {comments.length === 0 && <p className="text-sm text-muted">Nothing waiting.</p>}
+        <ul className="divide-y divide-border">
+          {comments.map((c) => (
+            <li key={c.id} className="space-y-2 py-3">
+              <p className="text-sm text-muted">
+                {c.by} on{" "}
+                <Link to={`/recipes/${c.recipe_id}`} className="text-accent underline">{c.recipe_title}</Link>
+              </p>
+              <p className="break-words whitespace-pre-wrap">{c.body}</p>
+              {c.hidden_reason && <p className="text-sm text-warn">{c.hidden_reason}</p>}
+              {c.reported_by.length > 0 && <p className="text-sm text-muted">Reported by {c.reported_by.join(", ")}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button icon="check" onClick={() => run.mutate(() => post(`/admin/moderation/comments/${c.id}/approve`))}>
+                  Approve
+                </Button>
+                <Button variant="danger" icon="trash"
+                  onClick={() => confirm("Delete this comment?") && run.mutate(() => del(`/comments/${c.id}`))}>
                   Delete
                 </Button>
               </div>

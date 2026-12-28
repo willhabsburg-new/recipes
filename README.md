@@ -144,6 +144,13 @@ To use **only Ollama**, leave `RECIPE_LLAMACPP_URL` empty. To use **only llama.c
 `RECIPE_OLLAMA_MODEL=off`. With neither, the importer still handles websites with recipe
 data and documents with headings. The Import page says when no AI helper is available.
 
+## Reviews
+
+Anyone signed in can give a recipe a thumbs-up or thumbs-down and leave comments, and their name
+is shown with them. The recipe list is ordered by most thumbs-up; A–Z and Recent are also there,
+and **Show my recipes first** puts your own at the top of any of them. Comments are screened and
+can be reported, like recipes.
+
 ## Who can change what
 
 - Everyone signed in can see every recipe and add new ones, shown under their name. Email

@@ -4,15 +4,15 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, or_, select, true
-from sqlalchemy.orm import Session, selectinload, undefer
+from sqlalchemy.orm import Session, object_session, selectinload, undefer
 
 from ..auth import check_may_upload, current_user, has_admin_powers
 from ..config import Settings, app_settings
 from ..db import get_db
 from ..models import Ingredient, Recipe, RecipeIngredient, RecipePhoto, RecipeVersion, Report, Tag, User, recipe_tags, utcnow
-from ..schemas import PhotoUrlIn, RecipeIn, RecipeOut, RecipeSummary, ReportIn, TagOut
+from ..schemas import PhotoUrlIn, RecipeIn, RecipeOut, RecipeSummary, ReportIn, Social, TagOut
 from ..seed.units import UNITS
-from ..services import fts, moderation, photos, ratelimit, versions
+from ..services import fts, moderation, photos, ratelimit, social, versions
 from ..services.importer.fetch import FetchError, fetch
 
 router = APIRouter(tags=["recipes"], dependencies=[Depends(current_user)])
@@ -29,8 +29,9 @@ def _total(r: Recipe) -> int | None:
     return (r.prep_minutes or 0) + (r.cook_minutes or 0)
 
 
-def summary(r: Recipe) -> RecipeSummary:
+def summary(r: Recipe, stats: Social) -> RecipeSummary:
     return RecipeSummary(
+        **stats.model_dump(),
         id=r.id, title=r.title, description=r.description, servings=r.servings, total_minutes=_total(r),
         photo_url=f"/api/photos/{r.photo_id}" if r.photo_id else None,
         tags=[t.name for t in r.tags], ingredient_count=len({ln.ingredient_id for ln in r.lines}),
@@ -54,8 +55,9 @@ def _may_upload(user: User = Depends(current_user), settings: Settings = Depends
 
 
 def detail(r: Recipe, user: User, settings: Settings) -> RecipeOut:
+    stats = social.stats(object_session(r), [r.id], user)[r.id]
     return RecipeOut(
-        **summary(r).model_dump(), instructions=r.instructions, prep_minutes=r.prep_minutes,
+        **summary(r, stats).model_dump(), instructions=r.instructions, prep_minutes=r.prep_minutes,
         cook_minutes=r.cook_minutes, source_url=r.source_url,
         lines=r.lines, can_edit=_can_edit(r, user, settings),
         hidden_reason=r.hidden_reason if _can_edit(r, user, settings) else None,
@@ -106,7 +108,8 @@ def list_recipes(
     q: str | None = Query(None, max_length=200),
     tag: list[str] = Query([]),
     ingredient: list[int] = Query([]),
-    sort: str = Query("title", pattern="^(title|recent)$"),
+    sort: str = Query("popular", pattern="^(popular|title|recent)$"),
+    mine_first: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
     settings: Settings = Depends(app_settings),
@@ -119,8 +122,16 @@ def list_recipes(
         stmt = stmt.where(Recipe.tags.any(Tag.name == name.lower()))
     for ing_id in ingredient:
         stmt = stmt.where(Recipe.lines.any(RecipeIngredient.ingredient_id == ing_id))
-    stmt = stmt.order_by(Recipe.updated_at.desc() if sort == "recent" else func.lower(Recipe.title))
-    return [summary(r) for r in db.scalars(stmt)]
+    if mine_first:
+        stmt = stmt.order_by(func.coalesce(Recipe.created_by == user.id, False).desc())
+    if sort == "popular":
+        stmt = stmt.order_by(social.popularity().desc())
+    elif sort == "recent":
+        stmt = stmt.order_by(Recipe.updated_at.desc())
+    stmt = stmt.order_by(func.lower(Recipe.title), Recipe.id)
+    found = db.scalars(stmt).all()
+    stats = social.stats(db, [r.id for r in found], user)
+    return [summary(r, stats[r.id]) for r in found]
 
 
 @router.get("/tags", response_model=list[TagOut])

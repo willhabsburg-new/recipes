@@ -74,7 +74,37 @@ export interface RecipeLine {
   optional: boolean;
 }
 
-export interface RecipeSummary {
+/** Thumbs and comment counts. */
+export interface Social {
+  likes: number;
+  dislikes: number;
+  comments: number;
+  /** Your own thumb: 1 up, -1 down, 0 none. */
+  my_rating: -1 | 0 | 1;
+  /** A few of the other people who gave a thumbs-up, newest first. */
+  liked_by: string[];
+}
+
+export interface Comment {
+  id: number;
+  by: string;
+  body: string;
+  at: string;
+  mine: boolean;
+  can_delete: boolean;
+  hidden: boolean;
+  hidden_reason: string | null;
+}
+
+export interface Reviews {
+  my_rating: -1 | 0 | 1;
+  /** Everyone else who gave each thumb. */
+  liked_by: string[];
+  disliked_by: string[];
+  comments: Comment[];
+}
+
+export interface RecipeSummary extends Social {
   id: number;
   title: string;
   description: string;
@@ -211,6 +241,15 @@ export interface ModerationQueue {
     reports: { by: string; reason: string; at: string }[];
   }[];
   ingredients: { id: number; name: string; added_by: string | null }[];
+  comments: {
+    id: number;
+    recipe_id: number;
+    recipe_title: string;
+    by: string;
+    body: string;
+    hidden_reason: string | null;
+    reported_by: string[];
+  }[];
 }
 
 export interface ImportReport {

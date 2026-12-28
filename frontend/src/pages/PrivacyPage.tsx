@@ -18,6 +18,7 @@ export function PrivacyPage() {
           <li>If you were given a password account, a scrambled (hashed) form of the password.</li>
           <li>The recipes, photos, ingredient names and reports you add, including earlier versions of recipes.
             Deleting a recipe hides it, but it stays in the history. Location data is removed from photos.</li>
+          <li>Your thumbs-up, thumbs-down and comments. A comment you delete is removed.</li>
           <li>A cookie that keeps you signed in, and a record of failed password sign-ins with the internet (IP)
             address, kept to block password guessing.</li>
           <li>Recipes you have opened are also saved on your own device so they work offline.</li>
@@ -26,7 +27,8 @@ export function PrivacyPage() {
 
       <Section title="Who sees it">
         <p>
-          Your <strong>name</strong> is shown with your recipes to everyone who is signed in. Your{" "}
+          Your <strong>name</strong> is shown with your recipes, thumbs-up, thumbs-down and comments to everyone
+          who is signed in. Your{" "}
           <strong>email address</strong> is visible only to the people who run the site.
         </p>
       </Section>
@@ -36,14 +38,14 @@ export function PrivacyPage() {
           <li>Render hosts the site and keeps its own request logs, which include IP addresses.</li>
           <li>Supabase hosts the database.</li>
           <li>Google handles sign-in, if you use it.</li>
-          <li>OpenAI's moderation service checks recipe text and photos for abusive or explicit content. Your name
+          <li>OpenAI's moderation service checks recipe text, comments and photos for abusive or explicit content. Your name
             and email address are not sent with them.</li>
         </ul>
       </Section>
 
       <Section title="Removing your information">
         <p>
-          You can ask for your recipes and photos to be erased. Backup copies may keep them for a few weeks
+          You can ask for your recipes, photos and reviews to be erased. Backup copies may keep them for a few weeks
           longer. The site keeps your email address if your account was banned, so the ban holds.
         </p>
         <p>

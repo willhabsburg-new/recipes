@@ -7,6 +7,7 @@ import { get, post } from "../api/client";
 import { useIsAdmin } from "../api/hooks";
 import type { Recipe } from "../api/types";
 import { Icon } from "../components/Icon";
+import { Reviews } from "../components/Reviews";
 import { Button, cx, ErrorNote, IconButton, Loading } from "../components/ui";
 import { formatMinutes, formatQuantity, formatUnit } from "../lib/quantity";
 
@@ -47,9 +48,11 @@ export function RecipeViewPage() {
   const isAdmin = useIsAdmin();
   const report = useMutation({ mutationFn: (reason: string) => post(`/recipes/${id}/report`, { reason }) });
 
+  // keyed on the number itself: a new thumb refetches the recipe and mustn't reset this
+  const defaultServings = recipe.data?.servings;
   useEffect(() => {
-    if (recipe.data) setServings(recipe.data.servings);
-  }, [recipe.data]);
+    setServings(defaultServings ?? null);
+  }, [id, defaultServings]);
 
   if (recipe.isPending) return <Loading />;
   if (recipe.error) return <ErrorNote error={recipe.error} />;
@@ -191,6 +194,8 @@ export function RecipeViewPage() {
           </div>
         </section>
       </div>
+
+      <Reviews key={r.id} recipeId={r.id} />
     </article>
   );
 }

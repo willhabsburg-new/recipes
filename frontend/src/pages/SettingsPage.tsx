@@ -71,11 +71,11 @@ export function SettingsPage() {
 
 function Review() {
   const queue = useModerationQueue(true);
-  const waiting = queue.data ? queue.data.recipes.length + queue.data.ingredients.length : 0;
+  const waiting = queue.data ? queue.data.recipes.length + queue.data.comments.length + queue.data.ingredients.length : 0;
   return (
     <Card className="p-4">
       <h2 className="mb-1 font-semibold">Review</h2>
-      <p className="mb-3 text-sm text-muted">Hidden and reported recipes, and ingredient names people have added.</p>
+      <p className="mb-3 text-sm text-muted">Hidden and reported recipes and comments, and ingredient names people have added.</p>
       <Link to="/moderation" className="text-sm text-accent underline">
         Open review{waiting > 0 && ` (${waiting} waiting)`}
       </Link>

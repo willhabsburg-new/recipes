@@ -189,8 +189,8 @@ make dev
 
 ## 8. Screening with OpenAI
 
-Every recipe saved by someone who isn't an admin is checked against a short word list. With an
-OpenAI key, its text and photo also go to OpenAI's
+Every recipe and comment saved by someone who isn't an admin is checked against a short word
+list. With an OpenAI key, the text and any photo also go to OpenAI's
 [moderation service](https://developers.openai.com/api/docs/guides/moderation), which is free to
 call.
 
@@ -213,7 +213,7 @@ call.
 
 What to expect:
 
-- A flagged recipe is **hidden, not deleted**. Only its author and admins see it.
+- A flagged recipe or comment is **hidden, not deleted**. Only its author and admins see it.
   **Settings, Review** is where you approve, hide or delete it. Nothing emails you, so look now
   and then.
 - If OpenAI doesn't answer, the recipe is hidden until you approve it, or the author saves it
@@ -226,7 +226,7 @@ What to expect:
 
 | What you want | Do this |
 | --- | --- |
-| Look at hidden or reported recipes | Settings, **Review** |
+| Look at hidden or reported recipes and comments | Settings, **Review** |
 | Stop someone adding pictures and files | Settings, People: turn off **Uploads** |
 | Make new sign-ups wait for you before they can upload | Set `RECIPE_NEW_USERS_CAN_UPLOAD=false` |
 | Block someone | Settings, People: **Ban**. Signs them out and hides their recipes; **Unban** undoes it |
@@ -243,7 +243,7 @@ read -rs -p "Owner DATABASE_URL: " DATABASE_URL && export DATABASE_URL
 unset DATABASE_URL
 ```
 
-It erases their recipes, photos and history, and leaves a banned account so they can't sign up
+It erases their recipes, photos, history, thumbs and comments, and leaves a banned account so they can't sign up
 again with the same Google account. Ingredient names they added stay: remove them on the
 Ingredients page. Your backups keep copies until those age out. A determined person can still come
 back with a different Google account.
@@ -252,7 +252,7 @@ back with a different Google account.
 
 **Settings, Export and import** (admins) downloads every recipe as a zip, or adds the recipes
 from one. It previews first, only ever adds, and skips recipes that are already there. The
-zip has ingredients and photos, but no accounts or history.
+zip has ingredients and photos, but no accounts, history, thumbs or comments.
 
 To bring over recipes from the earlier SQLite version, convert the database, then import the
 file it writes:
