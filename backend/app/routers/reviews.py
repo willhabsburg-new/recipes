@@ -1,4 +1,4 @@
-"""Thumbs up and down, and comments, on recipes."""
+"""Thumbs up and down, comments, and favorites."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..auth import current_user, has_admin_powers
 from ..config import Settings, app_settings
 from ..db import get_db
-from ..models import Comment, CommentReport, Rating, Recipe, User, utcnow
+from ..models import Comment, CommentReport, Favorite, Rating, Recipe, User, utcnow
 from ..schemas import CommentIn, CommentOut, RatingIn, Reviews
 from ..services import moderation, ratelimit
 
@@ -72,6 +72,22 @@ def rate(recipe_id: int, body: RatingIn, user: User = Depends(current_user), db:
         db.delete(rating)
     db.commit()
     return _reviews(db, recipe_id, user, settings)
+
+
+@router.put("/recipes/{recipe_id}/favorite", status_code=204)
+def add_favorite(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+                 settings: Settings = Depends(app_settings)):
+    _check_visible(db, recipe_id, user, settings)
+    ratelimit.limit("favorites", user.id, 300)
+    db.execute(insert(Favorite).values(recipe_id=recipe_id, user_id=user.id).on_conflict_do_nothing())
+    db.commit()
+
+
+@router.delete("/recipes/{recipe_id}/favorite", status_code=204)
+def remove_favorite(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if favorite := db.get(Favorite, (recipe_id, user.id)):
+        db.delete(favorite)
+        db.commit()
 
 
 @router.post("/recipes/{recipe_id}/comments", response_model=Reviews, status_code=201)

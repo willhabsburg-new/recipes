@@ -1,11 +1,11 @@
-"""Thumbs and comment counts for recipes. Banned people's don't count while they're banned."""
+"""Thumbs, comment counts and favorites for recipes. Banned people's don't count while they're banned."""
 
 from collections.abc import Iterable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Comment, Rating, Recipe, User
+from ..models import Comment, Favorite, Rating, Recipe, User
 from ..schemas import Social
 
 NAMES_SHOWN = 3
@@ -41,7 +41,15 @@ def stats(db: Session, recipe_ids: Iterable[int], user: User) -> dict[int, Socia
     )
     for recipe_id, count in comments:
         out[recipe_id].comments = count
+    for recipe_id in db.scalars(select(Favorite.recipe_id).where(Favorite.user_id == user.id,
+                                                                 Favorite.recipe_id.in_(out))):
+        out[recipe_id].favorite = True
     return out
+
+
+def is_favorite(user: User):
+    """Whether this person has saved the recipe, for ordering a query of recipes."""
+    return select(Favorite).where(Favorite.recipe_id == Recipe.id, Favorite.user_id == user.id).exists()
 
 
 def popularity():

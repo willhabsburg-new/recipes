@@ -219,6 +219,8 @@ class Social(BaseModel):
     my_rating: int = 0
     # a few of the other people who gave a thumbs-up, newest first
     liked_by: list[str] = []
+    # whether the reader has saved it
+    favorite: bool = False
 
 
 class RecipeSummary(Social):

@@ -10,14 +10,25 @@ import { RecipeCard } from "../components/RecipeCard";
 import { Button, cx, Empty, ErrorNote, Input, Loading, PageHeader, Select, Toggle } from "../components/ui";
 import { useDebounced } from "../lib/useDebounced";
 
-const MINE_FIRST_KEY = "mine-first";
-
-function loadMineFirst(): boolean {
-  try {
-    return localStorage.getItem(MINE_FIRST_KEY) === "1";
-  } catch {
-    return false;
+/** An on/off choice remembered on this device. */
+function useSavedChoice(key: string, fallback: boolean) {
+  const [on, setOn] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      return saved === null ? fallback : saved === "1";
+    } catch {
+      return fallback;
+    }
+  });
+  function choose(next: boolean) {
+    setOn(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "");
+    } catch {
+      // the choice just won't survive a reload
+    }
   }
+  return [on, choose] as const;
 }
 
 export function RecipeListPage() {
@@ -25,14 +36,17 @@ export function RecipeListPage() {
   const q = params.get("q") ?? "";
   const tag = params.getAll("tag");
   const sort = params.get("sort") ?? "popular";
-  const [mineFirst, setMineFirst] = useState(loadMineFirst);
+  const [mineFirst, setMineFirst] = useSavedChoice("mine-first", false);
+  const [favoritesFirst, setFavoritesFirst] = useSavedChoice("favorites-first", true);
   const debouncedQ = useDebounced(q, 200);
   const tags = useTags();
 
   const recipes = useQuery({
-    queryKey: ["recipes", debouncedQ, tag, sort, mineFirst],
+    queryKey: ["recipes", debouncedQ, tag, sort, mineFirst, favoritesFirst],
     queryFn: () =>
-      get<RecipeSummary[]>(`/recipes${qs({ q: debouncedQ, tag, sort, mine_first: mineFirst || null })}`),
+      get<RecipeSummary[]>(
+        `/recipes${qs({ q: debouncedQ, tag, sort, mine_first: mineFirst, favorites_first: favoritesFirst })}`,
+      ),
     placeholderData: (prev) => prev,
   });
 
@@ -43,15 +57,6 @@ export function RecipeListPage() {
       (Array.isArray(v) ? v : [v]).filter(Boolean).forEach((x) => p.append(k, x));
     }
     setParams(p, { replace: true });
-  }
-
-  function chooseMineFirst(on: boolean) {
-    setMineFirst(on);
-    try {
-      localStorage.setItem(MINE_FIRST_KEY, on ? "1" : "");
-    } catch {
-      // the choice just won't survive a reload
-    }
   }
 
   const filtering = Boolean(q || tag.length);
@@ -86,7 +91,10 @@ export function RecipeListPage() {
         </Select>
       </div>
 
-      <Toggle checked={mineFirst} onChange={chooseMineFirst} label="Show my recipes first" />
+      <div className="flex flex-wrap gap-x-6">
+        <Toggle checked={favoritesFirst} onChange={setFavoritesFirst} label="Show favorites first" />
+        <Toggle checked={mineFirst} onChange={setMineFirst} label="Show my recipes first" />
+      </div>
 
       {tags.data && tags.data.length > 0 && (
         <div className="mt-3 flex gap-2 overflow-x-auto pb-1">

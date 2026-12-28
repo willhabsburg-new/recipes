@@ -4,7 +4,7 @@ app can't do this, so that nobody who breaks into it can either."""
 from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.orm import Session
 
-from ..models import Comment, CommentReport, Rating, Recipe, RecipePhoto, RecipeVersion, Report, Tag, User, UserSession
+from ..models import Comment, CommentReport, Favorite, Rating, Recipe, RecipePhoto, RecipeVersion, Report, Tag, User, UserSession
 
 # these refuse deletes whoever asks, until switched off
 _PROTECTED = ("recipe_versions", "recipe_photos")
@@ -25,7 +25,7 @@ def purge(db: Session, user: User) -> tuple[int, int]:
     db.execute(delete(Recipe).where(Recipe.id.in_(recipes)))  # takes lines, tags, reports and reviews along
     db.execute(delete(Tag).where(~Tag.id.in_(text("SELECT tag_id FROM recipe_tags"))))
     db.execute(delete(Report).where(Report.user_id == user.id))
-    for model in (Rating, Comment, CommentReport):
+    for model in (Rating, Favorite, Comment, CommentReport):
         db.execute(delete(model).where(model.user_id == user.id))
     db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     user.is_active = False

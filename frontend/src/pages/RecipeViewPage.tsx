@@ -1,9 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { Link, useParams } from "react-router-dom";
 
-import { get, post } from "../api/client";
+import { del, get, post, put } from "../api/client";
 import { useIsAdmin } from "../api/hooks";
 import type { Recipe } from "../api/types";
 import { Icon } from "../components/Icon";
@@ -46,6 +46,15 @@ export function RecipeViewPage() {
   const [cooking, setCooking] = useState(false);
   useWakeLock(cooking);
   const isAdmin = useIsAdmin();
+  const qc = useQueryClient();
+  const favorite = useMutation({
+    mutationFn: (on: boolean) => (on ? put<void>(`/recipes/${id}/favorite`, {}) : del(`/recipes/${id}/favorite`)),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["recipes"] });
+      qc.invalidateQueries({ queryKey: ["search"] });
+      return qc.invalidateQueries({ queryKey: ["recipe", id] });
+    },
+  });
   const report = useMutation({ mutationFn: (reason: string) => post(`/recipes/${id}/report`, { reason }) });
 
   // keyed on the number itself: a new thumb refetches the recipe and mustn't reset this
@@ -94,7 +103,12 @@ export function RecipeViewPage() {
         <img src={r.photo_url} alt="" className="mb-5 aspect-[16/9] w-full rounded-2xl object-cover" />
       )}
 
-      <h1 className="text-3xl font-bold tracking-tight">{r.title}</h1>
+      <div className="flex items-start gap-2">
+        <h1 className="min-w-0 flex-1 text-3xl font-bold tracking-tight break-words">{r.title}</h1>
+        <IconButton icon="star" label={r.favorite ? "Remove from favorites" : "Add to favorites"} active={r.favorite}
+          aria-pressed={r.favorite} disabled={favorite.isPending} onClick={() => favorite.mutate(!r.favorite)} />
+      </div>
+      <ErrorNote error={favorite.error} />
       {r.created_by && <p className="mt-1 text-sm text-muted">Added by {r.created_by}</p>}
       {r.description && <p className="mt-2 text-muted">{r.description}</p>}
       {r.hidden && (

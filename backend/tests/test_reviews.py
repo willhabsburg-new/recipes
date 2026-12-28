@@ -4,7 +4,7 @@ from conftest import ADMIN, KID, sign_in
 from sqlalchemy import func, select
 
 from app.db import session_factory
-from app.models import Comment, Rating, User
+from app.models import Comment, Favorite, Rating, User
 from app.services.purge import purge
 
 AUNT = {"name": "Aunt", "email": "aunt@home", "password": "auntpassword1"}
@@ -150,6 +150,7 @@ def test_banning_and_purging_remove_a_persons_reviews(client):
     sign_in(client, KID)
     rate(client, toast, 1)
     comment(client, toast, "Yum")
+    assert client.put(f"/api/recipes/{toast}/favorite").status_code == 204
 
     sign_in(client, ADMIN)
     client.patch(f"/api/users/{kid}", json={"is_active": False})
@@ -163,5 +164,32 @@ def test_banning_and_purging_remove_a_persons_reviews(client):
         purge(db, db.get(User, kid))
         db.commit()
     with session_factory() as db:
-        for model in (Rating, Comment):
+        for model in (Rating, Favorite, Comment):
             assert db.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_favorites_come_first_then_the_most_liked(client):
+    add(client, KID)
+    recipe(client, "Apple")
+    bread, cake = recipe(client, "Bread"), recipe(client, "Cake")
+    rate(client, cake, 1)
+    sign_in(client, KID)
+    dal = recipe(client, "Dal")
+    for _ in range(2):  # saving twice is fine
+        assert client.put(f"/api/recipes/{bread}/favorite").status_code == 204
+
+    assert listed(client) == ["Bread", "Cake", "Apple", "Dal"]
+    assert listed(client, favorites_first=False) == ["Cake", "Apple", "Bread", "Dal"]
+    assert listed(client, mine_first=True) == ["Dal", "Bread", "Cake", "Apple"]
+    assert listed(client, sort="title") == ["Bread", "Apple", "Cake", "Dal"]
+    assert one(client, bread)["favorite"] and not one(client, cake)["favorite"]
+    assert one(client, dal)["favorite"] is False
+
+    sign_in(client, ADMIN)  # nobody else's business
+    assert listed(client) == ["Cake", "Apple", "Bread", "Dal"]
+    assert not one(client, bread)["favorite"]
+
+    sign_in(client, KID)
+    for _ in range(2):
+        assert client.delete(f"/api/recipes/{bread}/favorite").status_code == 204
+    assert listed(client) == ["Cake", "Apple", "Bread", "Dal"]

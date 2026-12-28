@@ -19,6 +19,7 @@ export function PrivacyPage() {
           <li>The recipes, photos, ingredient names and reports you add, including earlier versions of recipes.
             Deleting a recipe hides it, but it stays in the history. Location data is removed from photos.</li>
           <li>Your thumbs-up, thumbs-down and comments. A comment you delete is removed.</li>
+          <li>Which recipes you've marked as favorites. Other members can't see this.</li>
           <li>A cookie that keeps you signed in, and a record of failed password sign-ins with the internet (IP)
             address, kept to block password guessing.</li>
           <li>Recipes you have opened are also saved on your own device so they work offline.</li>

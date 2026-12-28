@@ -50,7 +50,15 @@ export function RecipeCard({ recipe, children }: { recipe: RecipeSummary; childr
         )}
       </div>
       <div className="min-w-0 flex-1 p-3.5">
-        <h3 className="truncate font-semibold group-hover:text-accent">{recipe.title}</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent">{recipe.title}</h3>
+          {recipe.favorite && (
+            <>
+              <Icon name="star" filled className="size-4 shrink-0 text-accent" />
+              <span className="sr-only">Favorite</span>
+            </>
+          )}
+        </div>
         {recipe.description && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{recipe.description}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           {recipe.total_minutes ? (

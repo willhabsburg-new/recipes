@@ -151,6 +151,10 @@ is shown with them. The recipe list is ordered by most thumbs-up; A–Z and Rece
 and **Show my recipes first** puts your own at the top of any of them. Comments are screened and
 can be reported, like recipes.
 
+The star on a recipe marks it as a favorite, which only you see. Favorites are listed first;
+**Show favorites first** turns that off. With **Show my recipes first** also on, your own come
+first, favorites among them leading.
+
 ## Who can change what
 
 - Everyone signed in can see every recipe and add new ones, shown under their name. Email
@@ -286,7 +290,7 @@ backend/app/
 backend/alembic/        migrations
 frontend/src/
   components/IngredientInput.tsx   the autocomplete + did-you-mean box
-  pages/                           Search (home), recipes, editor, ingredients, settings
+  pages/                           Recipes (home), Cook (/cook), editor, ingredients, settings
 deploy/                 systemd units, backup and local database scripts
 render.yaml render-build.sh  the Render service
 frontend/dist/          the built app, committed because Render serves it as is

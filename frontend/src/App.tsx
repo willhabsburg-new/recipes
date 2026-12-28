@@ -20,9 +20,9 @@ const RecipeViewPage = lazy(() => import("./pages/RecipeViewPage").then((m) => (
 const HistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 const RecipeHistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.RecipeHistoryPage })));
 
-const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-  { to: "/", label: "Cook", icon: "search", end: true },
+const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: "/recipes", label: "Recipes", icon: "book" },
+  { to: "/cook", label: "Cook", icon: "search" },
   { to: "/recipes/new", label: "Add", icon: "plus" },
   { to: "/ingredients", label: "Ingredients", icon: "carrot" },
   { to: "/settings", label: "Settings", icon: "sliders" },
@@ -30,7 +30,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
 
 export default function App() {
   const auth = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   // readable without signing in
   if (pathname === "/privacy") return <PrivacyPage />;
@@ -59,7 +59,7 @@ export default function App() {
               <NavLink
                 key={n.to}
                 to={n.to}
-                end={n.end ?? n.to === "/recipes"}
+                end={n.to === "/recipes"}
                 className={({ isActive }) =>
                   cx(
                     "flex items-center gap-2 rounded-xl px-3 py-2 text-sm",
@@ -78,7 +78,8 @@ export default function App() {
       <main className="mx-auto max-w-5xl px-4 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-8 md:px-6 md:pt-8">
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/" element={<SearchPage />} />
+            <Route path="/" element={<Navigate to={{ pathname: "/recipes", search }} replace />} />
+            <Route path="/cook" element={<SearchPage />} />
             <Route path="/recipes" element={<RecipeListPage />} />
             <Route path="/recipes/new" element={<RecipeEditPage />} />
             <Route path="/recipes/import" element={<ImportPage />} />
@@ -89,7 +90,7 @@ export default function App() {
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/history/:id" element={<RecipeHistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/recipes" replace />} />
           </Routes>
         </Suspense>
       </main>
@@ -100,7 +101,7 @@ export default function App() {
             <NavLink
               key={n.to}
               to={n.to}
-              end={n.end ?? n.to === "/recipes"}
+              end={n.to === "/recipes"}
               className={({ isActive }) =>
                 cx(
                   "flex h-16 flex-col items-center justify-center gap-1 text-[11px]",

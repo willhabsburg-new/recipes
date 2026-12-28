@@ -243,7 +243,7 @@ read -rs -p "Owner DATABASE_URL: " DATABASE_URL && export DATABASE_URL
 unset DATABASE_URL
 ```
 
-It erases their recipes, photos, history, thumbs and comments, and leaves a banned account so they can't sign up
+It erases their recipes, photos, history, thumbs, favorites and comments, and leaves a banned account so they can't sign up
 again with the same Google account. Ingredient names they added stay: remove them on the
 Ingredients page. Your backups keep copies until those age out. A determined person can still come
 back with a different Google account.
@@ -252,7 +252,7 @@ back with a different Google account.
 
 **Settings, Export and import** (admins) downloads every recipe as a zip, or adds the recipes
 from one. It previews first, only ever adds, and skips recipes that are already there. The
-zip has ingredients and photos, but no accounts, history, thumbs or comments.
+zip has ingredients and photos, but no accounts, history, thumbs, favorites or comments.
 
 To bring over recipes from the earlier SQLite version, convert the database, then import the
 file it writes:

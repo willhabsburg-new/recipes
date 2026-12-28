@@ -110,6 +110,7 @@ def list_recipes(
     ingredient: list[int] = Query([]),
     sort: str = Query("popular", pattern="^(popular|title|recent)$"),
     mine_first: bool = False,
+    favorites_first: bool = True,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
     settings: Settings = Depends(app_settings),
@@ -124,6 +125,8 @@ def list_recipes(
         stmt = stmt.where(Recipe.lines.any(RecipeIngredient.ingredient_id == ing_id))
     if mine_first:
         stmt = stmt.order_by(func.coalesce(Recipe.created_by == user.id, False).desc())
+    if favorites_first:  # within "mine" and "everyone else's", if both are asked for
+        stmt = stmt.order_by(social.is_favorite(user).desc())
     if sort == "popular":
         stmt = stmt.order_by(social.popularity().desc())
     elif sort == "recent":

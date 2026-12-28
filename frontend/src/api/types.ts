@@ -83,6 +83,8 @@ export interface Social {
   my_rating: -1 | 0 | 1;
   /** A few of the other people who gave a thumbs-up, newest first. */
   liked_by: string[];
+  /** Whether you've saved it. */
+  favorite: boolean;
 }
 
 export interface Comment {
