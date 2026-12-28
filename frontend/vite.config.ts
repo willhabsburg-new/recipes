@@ -27,7 +27,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        // Google's site verification file is a real page, not one of the app's
+        navigateFallbackDenylist: [/^\/api\//, /^\/google[0-9a-f]+\.html$/],
         runtimeCaching: [
           {
             // recipes you've opened stay readable in the kitchen without a connection
