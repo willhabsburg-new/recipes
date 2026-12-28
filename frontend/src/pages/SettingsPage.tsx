@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { del, get, patch, post } from "../api/client";
 import { useIsAdmin, useMe, useModerationQueue } from "../api/hooks";
 import type { User } from "../api/types";
+import { LegalLinks } from "../components/LegalPage";
 import { Transfer } from "../components/Transfer";
 import { Button, Card, cx, ErrorNote, Field, IconButton, Input, PageHeader, Toggle } from "../components/ui";
 import { clearOfflineData } from "../lib/offline";
@@ -63,9 +64,7 @@ export function SettingsPage() {
       {isAdmin && <Transfer />}
       {isAdmin && <Review />}
       {isAdmin && <People />}
-      <p className="text-center text-xs text-muted">
-        <Link to="/privacy" className="underline">Privacy and rules</Link>
-      </p>
+      <LegalLinks />
     </div>
   );
 }

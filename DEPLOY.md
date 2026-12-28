@@ -146,8 +146,12 @@ Your site address is shown at the top of the Render service, e.g.
      your personal address seen, make a separate one first.
    - **Audience:** External.
    - **Contact information:** where Google writes to you.
-3. Under **Branding**, set the home page to `https://wills-recipes.onrender.com` and the privacy
-   policy to `https://wills-recipes.onrender.com/privacy`.
+3. Under **Branding**, set:
+   - **Home page:** `https://wills-recipes.onrender.com`
+   - **Privacy policy:** `https://wills-recipes.onrender.com/privacy`
+   - **Terms of service:** `https://wills-recipes.onrender.com/terms`
+
+   Both pages work without signing in. Deploy before you enter them, so the links aren't dead.
 4. Under **Audience**, click **Publish app**, so that the status is **In production**. While it's
    in testing, only people you list can sign in.
 5. Under **Clients**, click **Create client**:

@@ -160,7 +160,7 @@ data and documents with headings. The Import page says when no AI helper is avai
   recipes too), or undo everything one person changed since a given time. Only
   `manage purge-user` erases for good.
 - Admins manage people, ingredient names and merges.
-- The privacy policy and rules are at `/privacy`. Keep
+- The privacy policy is at `/privacy` and the terms of service, with the rules, at `/terms`. Keep
   [PrivacyPage.tsx](frontend/src/pages/PrivacyPage.tsx) true when the app changes what it stores
   or sends.
 

@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { post } from "../api/client";
 import { useAuth } from "../api/hooks";
+import { LegalLinks } from "../components/LegalPage";
 import { Button, ErrorNote, Field, Input } from "../components/ui";
 import { clearOfflineData } from "../lib/offline";
 
@@ -86,9 +87,9 @@ export function LoginPage() {
           Sign in
         </Button>
       </form>
-      <p className="mt-6 text-center text-xs text-muted">
-        <Link to="/privacy" className="underline">Privacy and rules</Link>
-      </p>
+      <div className="mt-6">
+        <LegalLinks />
+      </div>
     </AuthShell>
   );
 }

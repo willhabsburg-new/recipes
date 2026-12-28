@@ -1,24 +1,11 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
-
 import { useAuth } from "../api/hooks";
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
+import { LegalPage, Section } from "../components/LegalPage";
 
 /** Keep this true: if the app starts storing or sending anything new, say so here. */
 export function PrivacyPage() {
   const contact = useAuth().data?.contact;
   return (
-    <main className="mx-auto max-w-2xl space-y-6 px-4 py-8 leading-relaxed">
-      <Link to="/" className="text-sm text-accent underline">Back to Will's Recipes</Link>
-      <h1 className="text-2xl font-bold">Privacy and rules</h1>
+    <LegalPage title="Privacy policy">
       <p>
         Will's Recipes is a personal, non-commercial project for sharing recipes. It sends no emails, shows no
         ads, uses no analytics or tracking, and never sells or rents anything about you.
@@ -54,14 +41,6 @@ export function PrivacyPage() {
         </ul>
       </Section>
 
-      <Section title="Rules">
-        <p>
-          Be decent. Only add recipes and photos you have the right to share. No abusive, hateful or explicit
-          content, and no advertising. The people who run the site may hide or remove anything and ban accounts.
-          Some content is hidden automatically until someone has looked at it.
-        </p>
-      </Section>
-
       <Section title="Removing your information">
         <p>
           You can ask for your recipes and photos to be erased. Backup copies may keep them for a few weeks
@@ -72,6 +51,6 @@ export function PrivacyPage() {
             : "To ask, use the Report button on one of your recipes and say what you want."}
         </p>
       </Section>
-    </main>
+    </LegalPage>
   );
 }

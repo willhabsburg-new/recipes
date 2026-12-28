@@ -12,6 +12,7 @@ import { PrivacyPage } from "./pages/PrivacyPage";
 import { RecipeListPage } from "./pages/RecipeListPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TermsPage } from "./pages/TermsPage";
 
 // the heavier pages (drag-and-drop editor, markdown renderer) load on demand
 const RecipeEditPage = lazy(() => import("./pages/RecipeEditPage").then((m) => ({ default: m.RecipeEditPage })));
@@ -33,6 +34,7 @@ export default function App() {
 
   // readable without signing in
   if (pathname === "/privacy") return <PrivacyPage />;
+  if (pathname === "/terms") return <TermsPage />;
   if (auth.isPending) return <Loading />;
   if (auth.error) {
     return (
