@@ -3,16 +3,16 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session, selectinload, undefer
 
-from ..auth import current_user, has_admin_powers
+from ..auth import check_may_upload, current_user, has_admin_powers
 from ..config import Settings, app_settings
 from ..db import get_db
-from ..models import Ingredient, Recipe, RecipeIngredient, RecipePhoto, RecipeVersion, Tag, User, recipe_tags, utcnow
-from ..schemas import PhotoUrlIn, RecipeIn, RecipeOut, RecipeSummary, TagOut
+from ..models import Ingredient, Recipe, RecipeIngredient, RecipePhoto, RecipeVersion, Report, Tag, User, recipe_tags, utcnow
+from ..schemas import PhotoUrlIn, RecipeIn, RecipeOut, RecipeSummary, ReportIn, TagOut
 from ..seed.units import UNITS
-from ..services import fts, photos, versions
+from ..services import fts, moderation, photos, ratelimit, versions
 from ..services.importer.fetch import FetchError, fetch
 
 router = APIRouter(tags=["recipes"], dependencies=[Depends(current_user)])
@@ -34,7 +34,7 @@ def summary(r: Recipe) -> RecipeSummary:
         id=r.id, title=r.title, description=r.description, servings=r.servings, total_minutes=_total(r),
         photo_url=f"/api/photos/{r.photo_id}" if r.photo_id else None,
         tags=[t.name for t in r.tags], ingredient_count=len({ln.ingredient_id for ln in r.lines}),
-        updated_at=r.updated_at,
+        updated_at=r.updated_at, created_by=r.author.name if r.author else None, hidden=r.hidden_at is not None,
     )
 
 
@@ -42,11 +42,23 @@ def _can_edit(r: Recipe, user: User, settings: Settings) -> bool:
     return r.created_by == user.id or has_admin_powers(user, settings)
 
 
+def _visible(user: User, settings: Settings):
+    """Which recipes this person may see: hidden ones are for their author and admins."""
+    if has_admin_powers(user, settings):
+        return true()
+    return or_(Recipe.hidden_at.is_(None), Recipe.created_by == user.id)
+
+
+def _may_upload(user: User = Depends(current_user), settings: Settings = Depends(app_settings)) -> None:
+    check_may_upload(user, settings)
+
+
 def detail(r: Recipe, user: User, settings: Settings) -> RecipeOut:
     return RecipeOut(
         **summary(r).model_dump(), instructions=r.instructions, prep_minutes=r.prep_minutes,
         cook_minutes=r.cook_minutes, source_url=r.source_url,
-        created_by=r.author.name if r.author else None, lines=r.lines, can_edit=_can_edit(r, user, settings),
+        lines=r.lines, can_edit=_can_edit(r, user, settings),
+        hidden_reason=r.hidden_reason if _can_edit(r, user, settings) else None,
     )
 
 
@@ -96,9 +108,11 @@ def list_recipes(
     ingredient: list[int] = Query([]),
     sort: str = Query("title", pattern="^(title|recent)$"),
     db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    settings: Settings = Depends(app_settings),
 ):
-    stmt = select(Recipe).options(selectinload(Recipe.tags), selectinload(Recipe.lines))
-    stmt = stmt.where(Recipe.deleted_at.is_(None))
+    stmt = select(Recipe).options(selectinload(Recipe.tags), selectinload(Recipe.lines), selectinload(Recipe.author))
+    stmt = stmt.where(Recipe.deleted_at.is_(None), _visible(user, settings))
     if q and (match := fts.match_clause(q)) is not None:
         stmt = stmt.where(match)
     for name in tag:
@@ -114,7 +128,8 @@ def list_tags(db: Session = Depends(get_db)):
     rows = db.execute(
         select(Tag.id, Tag.name, func.count(recipe_tags.c.recipe_id))
         .join(recipe_tags, recipe_tags.c.tag_id == Tag.id)
-        .join(Recipe, Recipe.id == recipe_tags.c.recipe_id).where(Recipe.deleted_at.is_(None))
+        .join(Recipe, Recipe.id == recipe_tags.c.recipe_id)
+        .where(Recipe.deleted_at.is_(None), Recipe.hidden_at.is_(None))
         .group_by(Tag.id).order_by(Tag.name)
     )
     return [TagOut(id=i, name=n, count=c) for i, n, c in rows]
@@ -123,11 +138,16 @@ def list_tags(db: Session = Depends(get_db)):
 @router.get("/recipes/{recipe_id}", response_model=RecipeOut)
 def get_recipe(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db),
                settings: Settings = Depends(app_settings)):
-    return detail(versions.load(db, recipe_id), user, settings)
+    recipe = versions.load(db, recipe_id)
+    if recipe.hidden_at and not _can_edit(recipe, user, settings):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such recipe")
+    return detail(recipe, user, settings)
 
 
 def _saved(db: Session, recipe_id: int, action: str, user: User, settings: Settings) -> RecipeOut:
     recipe = versions.record(db, recipe_id, action, user)
+    if action != "delete" and not has_admin_powers(user, settings):
+        moderation.screen(db, recipe, settings)
     db.commit()
     return detail(recipe, user, settings)
 
@@ -167,14 +187,14 @@ def _set_photo(db: Session, recipe_id: int, data: bytes, user: User, settings: S
     return _saved(db, recipe_id, "photo", user, settings)
 
 
-@router.post("/recipes/{recipe_id}/photo", response_model=RecipeOut)
+@router.post("/recipes/{recipe_id}/photo", response_model=RecipeOut, dependencies=[Depends(_may_upload)])
 async def upload_photo(recipe_id: int, file: UploadFile, user: User = Depends(current_user),
                        db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     data = await file.read(MAX_PHOTO_BYTES + 1)
     return await run_in_threadpool(_set_photo, db, recipe_id, data, user, settings)
 
 
-@router.post("/recipes/{recipe_id}/photo-url", response_model=RecipeOut)
+@router.post("/recipes/{recipe_id}/photo-url", response_model=RecipeOut, dependencies=[Depends(_may_upload)])
 def photo_from_url(recipe_id: int, body: PhotoUrlIn, user: User = Depends(current_user),
                    db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     """Download a photo from the web (e.g. the picture on an imported recipe page)."""
@@ -198,6 +218,19 @@ def delete_photo(recipe_id: int, user: User = Depends(current_user), db: Session
     return _saved(db, recipe_id, "photo", user, settings)
 
 
+@router.post("/recipes/{recipe_id}/report", status_code=204)
+def report_recipe(recipe_id: int, body: ReportIn, user: User = Depends(current_user), db: Session = Depends(get_db),
+                  settings: Settings = Depends(app_settings)):
+    get_recipe(recipe_id, user, db, settings)  # only what they can see
+    ratelimit.limit("reports", user.id, 20)
+    report = db.scalar(select(Report).where(Report.recipe_id == recipe_id, Report.user_id == user.id))
+    if not report:
+        report = Report(recipe_id=recipe_id, user_id=user.id)
+        db.add(report)
+    report.reason, report.at = body.reason.strip(), utcnow()
+    db.commit()
+
+
 @router.get("/photos/{photo_id}")
 def get_photo(photo_id: str, user: User = Depends(current_user), db: Session = Depends(get_db),
               settings: Settings = Depends(app_settings)):
@@ -205,8 +238,8 @@ def get_photo(photo_id: str, user: User = Depends(current_user), db: Session = D
     if _PHOTO_ID.match(photo_id):
         stmt = select(RecipePhoto).where(RecipePhoto.id == photo_id).options(undefer(RecipePhoto.data))
         if not has_admin_powers(user, settings):  # replaced and deleted photos are history
-            stmt = stmt.where(select(Recipe.id).where(Recipe.photo_id == photo_id, Recipe.deleted_at.is_(None))
-                              .exists())
+            stmt = stmt.where(select(Recipe.id).where(Recipe.photo_id == photo_id, Recipe.deleted_at.is_(None),
+                                                      _visible(user, settings)).exists())
         photo = db.scalar(stmt)
     if not photo:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such photo")

@@ -2,7 +2,7 @@ from conftest import ADMIN
 
 
 def test_everything_requires_login(anon):
-    assert anon.get("/api/auth/status").json() == {"needs_setup": True, "user": None}
+    assert anon.get("/api/auth/status").json() == {"needs_setup": True, "user": None, "google": False, "contact": ""}
     assert anon.get("/api/recipes").status_code == 401
     assert anon.get("/api/ingredients/suggest", params={"q": "egg"}).status_code == 401
 

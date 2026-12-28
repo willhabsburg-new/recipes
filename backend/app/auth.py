@@ -129,6 +129,11 @@ def has_admin_powers(user: User, settings: Settings) -> bool:
     return user.is_admin and (user.totp_enabled or not settings.admin_2fa)
 
 
+def check_may_upload(user: User, settings: Settings) -> None:
+    if not (user.can_upload or has_admin_powers(user, settings)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "An admin hasn't approved you to upload pictures and files")
+
+
 def require_admin(request: Request, user: User = Depends(current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admins only")

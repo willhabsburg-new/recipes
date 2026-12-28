@@ -7,7 +7,8 @@ phones --https--> Render web service (FastAPI + the built app)
 UptimeRobot --> /api/health?db=1 every 5 minutes
 ```
 
-Supabase is only a PostgreSQL database: the app doesn't use its API, logins or storage.
+Supabase is only a PostgreSQL database: the app doesn't use its API, logins or storage. Sign-in with
+Google (step 7) and screening (step 8) are done by the app itself.
 Recipes, photos and history are all in that database.
 
 It's set up like churchapp: Render's Python runtime, `render-build.sh` updates the database,
@@ -68,7 +69,7 @@ password, so update Render afterwards.
 4. Wait for the build (it runs `render-build.sh`), then open the site and sign in.
 5. Go to **Settings, Two-factor codes** straight away. Admin features stay off until you do,
    and until then your password alone is enough to set them up.
-6. Add family members under Settings.
+6. Add family members under Settings, or let people sign up with Google (step 7).
 
 ## 4. Check after the first deploy
 
@@ -128,6 +129,121 @@ unset URL
 `pg_restore` reports that the schema `public` already exists, and that the role `recipe_app`
 doesn't. Both are expected; the last two commands set the permissions.
 
+## 7. Sign in with Google
+
+This lets anyone with a Google account join. New people can post and upload pictures straight
+away. It's free, and no emails are sent. Until both values below are set, there's no Google button
+and only accounts you create can sign in.
+
+Your site address is shown at the top of the Render service, e.g.
+`https://wills-recipes.onrender.com`. Use yours in place of it below.
+
+1. Open [Google Cloud console](https://console.cloud.google.com/) and create a project, e.g.
+   `wills-recipes`.
+2. Search for **Google Auth Platform** and click **Get started**.
+   - **App name:** Will's Recipes.
+   - **User support email:** Google shows this address to people signing in. If you don't want
+     your personal address seen, make a separate one first.
+   - **Audience:** External.
+   - **Contact information:** where Google writes to you.
+3. Under **Branding**, set the home page to `https://wills-recipes.onrender.com` and the privacy
+   policy to `https://wills-recipes.onrender.com/privacy`.
+4. Under **Audience**, click **Publish app**, so that the status is **In production**. While it's
+   in testing, only people you list can sign in.
+5. Under **Clients**, click **Create client**:
+   - **Application type:** Web application.
+   - **Authorized redirect URIs:** `https://wills-recipes.onrender.com/api/auth/google/callback`.
+     It must match exactly.
+6. Copy the **client ID** and **client secret**. The secret is only shown in full now.
+7. In Render, open the service, then **Environment**, and add:
+
+   | Key | Value |
+   | --- | --- |
+   | `RECIPE_GOOGLE_CLIENT_ID` | the client ID |
+   | `RECIPE_GOOGLE_CLIENT_SECRET` | the client secret |
+   | `RECIPE_CONTACT` | optional: a contact address for the privacy page, which **anyone can read** |
+
+8. Save and redeploy, then try **Sign in with Google** in a private browser window, using an
+   account that isn't your admin's.
+
+The app asks Google only for name and email address. These aren't "sensitive" permissions, so
+Google shouldn't ask to review the app. It may show the site's address instead of the app's name
+on its sign-in screen unless you verify your branding.
+
+Admins always sign in with a password and two-factor code, never with Google. If you use your own
+domain, set `RECIPE_PUBLIC_URL` to it (`https://recipes.example.com`) and use it in the addresses
+above.
+
+To test on your own computer, add the redirect URI
+`http://localhost:5173/api/auth/google/callback` to the client, then:
+
+```sh
+export RECIPE_GOOGLE_CLIENT_ID=... RECIPE_GOOGLE_CLIENT_SECRET=...
+export RECIPE_PUBLIC_URL=http://localhost:5173
+make dev
+```
+
+## 8. Screening with OpenAI
+
+Every recipe saved by someone who isn't an admin is checked against a short word list. With an
+OpenAI key, its text and photo also go to OpenAI's
+[moderation service](https://developers.openai.com/api/docs/guides/moderation), which is free to
+call.
+
+1. Sign in at [platform.openai.com](https://platform.openai.com/) and create a project.
+2. Under **API keys**, create a secret key for that project. If you restrict its permissions,
+   allow moderation. Copy it; it's only shown once.
+3. Check that it works before relying on it:
+
+   ```sh
+   read -rs -p "OpenAI key: " KEY
+   curl https://api.openai.com/v1/moderations -H "Authorization: Bearer $KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"model": "omni-moderation-latest", "input": "I will hurt you"}'
+   unset KEY
+   ```
+
+   The reply should contain `"flagged": true`. An error about quota or billing means the account
+   needs billing set up first, even though these calls cost nothing.
+4. In Render, under **Environment**, add `RECIPE_OPENAI_API_KEY`, then redeploy.
+
+What to expect:
+
+- A flagged recipe is **hidden, not deleted**. Only its author and admins see it.
+  **Settings, Review** is where you approve, hide or delete it. Nothing emails you, so look now
+  and then.
+- If OpenAI doesn't answer, the recipe is hidden until you approve it, or the author saves it
+  again once the service is back.
+- Pictures are checked for sexual, violent and self-harm content. **Hateful symbols and writing
+  inside a picture aren't caught**, which is what the Report button is for.
+- To add words to the list, set `RECIPE_BLOCKED_WORDS`, comma separated.
+
+## Looking after other people's posts
+
+| What you want | Do this |
+| --- | --- |
+| Look at hidden or reported recipes | Settings, **Review** |
+| Stop someone adding pictures and files | Settings, People: turn off **Uploads** |
+| Make new sign-ups wait for you before they can upload | Set `RECIPE_NEW_USERS_CAN_UPLOAD=false` |
+| Block someone | Settings, People: **Ban**. Signs them out and hides their recipes; **Unban** undoes it |
+| Delete what a banned person added | **Delete their recipes**. You can still restore them from history |
+| Erase it permanently | `manage purge-user`, below |
+
+Purging can't be undone, and needs the owner URL because the web app isn't allowed to destroy
+anything:
+
+```sh
+cd ~/code/recipe/backend
+read -rs -p "Owner DATABASE_URL: " DATABASE_URL && export DATABASE_URL
+.venv/bin/python -m app.manage purge-user someone@example.com
+unset DATABASE_URL
+```
+
+It erases their recipes, photos and history, and leaves a banned account so they can't sign up
+again with the same Google account. Ingredient names they added stay: remove them on the
+Ingredients page. Your backups keep copies until those age out. A determined person can still come
+back with a different Google account.
+
 ## Moving recipes in and out
 
 **Settings, Export and import** (admins) downloads every recipe as a zip, or adds the recipes
@@ -154,11 +270,14 @@ whoever imports it.
 4. Push. Render builds, updates the database, then switches over. If a migration fails, the
    old version keeps running.
 
+Render doesn't ask for settings that a later `render.yaml` adds to an existing service. Add them
+yourself under **Environment**.
+
 ## If something goes wrong
 
 | What happened | Do this |
 | --- | --- |
-| Someone's account was misused | Settings: **Disable** them. Then Recipe history: **Undo one person's changes** |
+| Someone's account was misused | Settings: **Ban** them. Then Recipe history: **Undo one person's changes** |
 | A recipe was deleted or spoiled | Recipe history, open it, **Restore this version** |
 | Lost the phone with your codes | `manage reset-2fa you@example.com` with the owner URL |
 | Locked out after wrong passwords | Wait 15 minutes |

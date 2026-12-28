@@ -3,7 +3,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from ..auth import current_user, require_admin
+from ..auth import current_user, has_admin_powers, require_admin
+from ..config import Settings, app_settings
 from ..db import get_db
 from ..models import DistinctPair, Ingredient, IngredientAlias, Recipe, RecipeIngredient, User
 from ..schemas import (
@@ -14,6 +15,7 @@ from ..seed.units import CATEGORIES, UNITS
 from ..services import fts, ratelimit, versions
 from ..services.line_parser import parse_line
 from ..services.matcher import IngredientInfo, Match, matcher
+from ..services.moderation import bad_words
 from ..services.normalize import clean_display, normalize_name
 
 router = APIRouter(tags=["ingredients"], dependencies=[Depends(current_user)])
@@ -38,7 +40,8 @@ def _name_taken(db: Session, canonical: str, except_id: int | None = None) -> In
 def _use_counts():
     """(ingredient id, number of recipes using it), leaving out deleted recipes."""
     return (select(RecipeIngredient.ingredient_id, func.count(func.distinct(RecipeIngredient.recipe_id)))
-            .join(Recipe, Recipe.id == RecipeIngredient.recipe_id).where(Recipe.deleted_at.is_(None))
+            .join(Recipe, Recipe.id == RecipeIngredient.recipe_id)
+            .where(Recipe.deleted_at.is_(None), Recipe.hidden_at.is_(None))
             .group_by(RecipeIngredient.ingredient_id))
 
 
@@ -150,7 +153,8 @@ def get_ingredient(ingredient_id: int, db: Session = Depends(get_db)):
 
 @router.post("/ingredients", response_model=IngredientCreateOut,
              responses={201: {"model": IngredientCreateOut}, 409: {"model": list[SuggestionOut]}})
-def create_ingredient(body: IngredientCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_ingredient(body: IngredientCreate, user: User = Depends(current_user), db: Session = Depends(get_db),
+                      settings: Settings = Depends(app_settings)):
     """Returns the existing ingredient if the name is already known (200). If the name looks
     like a misspelling of something known, returns 409 with suggestions unless force=true."""
     canonical = normalize_name(body.name)
@@ -167,9 +171,12 @@ def create_ingredient(body: IngredientCreate, user: User = Depends(current_user)
             return JSONResponse(status_code=409, content=[_suggestion(m).model_dump() for m in close])
     if body.category is not None and body.category not in CATEGORIES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown category")
+    if bad_words(body.name, settings):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That name can't be used")
     ratelimit.limit("new ingredients", user.id, 100)
     ing = Ingredient(canonical_name=canonical, display_name=clean_display(body.name),
-                     category=body.category, is_staple=body.is_staple)
+                     category=body.category, is_staple=body.is_staple, created_by=user.id,
+                     reviewed=has_admin_powers(user, settings))
     db.add(ing)
     db.commit()
     matcher.invalidate()

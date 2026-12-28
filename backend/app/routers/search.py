@@ -20,7 +20,7 @@ def search(body: SearchIn, db: Session = Depends(get_db)):
         return []
     recipes = {r.id: r for r in db.scalars(
         select(Recipe).where(Recipe.id.in_([h.recipe_id for h in hits]))
-        .options(selectinload(Recipe.tags), selectinload(Recipe.lines))
+        .options(selectinload(Recipe.tags), selectinload(Recipe.lines), selectinload(Recipe.author))
     )}
     missing_ids = {i for h in hits for i in h.missing_ids}
     ingredients = {i.id: i for i in db.scalars(select(Ingredient).where(Ingredient.id.in_(missing_ids)))}

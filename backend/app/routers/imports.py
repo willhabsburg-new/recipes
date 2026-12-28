@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
-from ..auth import current_user
+from ..auth import check_may_upload, current_user
 from ..config import Settings, app_settings
 from ..db import get_db
 from ..models import User
@@ -27,6 +27,10 @@ _busy = threading.Lock()
 
 def _limit_imports(user: User = Depends(current_user)):
     ratelimit.limit("imports", user.id, MAX_PER_HOUR)
+
+
+def _may_upload(user: User = Depends(current_user), settings: Settings = Depends(app_settings)):
+    check_may_upload(user, settings)
 
 
 def _run(read, *args):
@@ -71,7 +75,8 @@ def import_status(settings: Settings = Depends(app_settings)):
     )
 
 
-@router.post("/import/url", response_model=ImportDraftOut, dependencies=[Depends(_limit_imports)])
+@router.post("/import/url", response_model=ImportDraftOut,
+             dependencies=[Depends(_may_upload), Depends(_limit_imports)])
 def import_url(body: ImportUrlIn, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     try:
         return _out(db, _run(from_url, body.url, settings.ai))
@@ -79,7 +84,8 @@ def import_url(body: ImportUrlIn, db: Session = Depends(get_db), settings: Setti
         raise _fail(e) from None
 
 
-@router.post("/import/file", response_model=ImportDraftOut, dependencies=[Depends(_limit_imports)])
+@router.post("/import/file", response_model=ImportDraftOut,
+             dependencies=[Depends(_may_upload), Depends(_limit_imports)])
 async def import_file(file: UploadFile, db: Session = Depends(get_db), settings: Settings = Depends(app_settings)):
     data = await file.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:

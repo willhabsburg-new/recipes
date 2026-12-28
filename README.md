@@ -1,6 +1,6 @@
 # Will's Recipes
 
-A recipe app for the family. You enter recipes, then search by the ingredients you
+A community recipe collection. You enter recipes, then search by the ingredients you
 have: it lists what you can cook now and what's only one or two ingredients away. It's dark by
 default and installs on phones as an app (PWA).
 
@@ -146,11 +146,23 @@ data and documents with headings. The Import page says when no AI helper is avai
 
 ## Who can change what
 
-- Everyone signed in can see every recipe and add new ones.
+- Everyone signed in can see every recipe and add new ones, shown under their name. Email
+  addresses are visible only to admins.
+- People can sign up with Google ([DEPLOY.md](DEPLOY.md), step 7), or an admin can make them a
+  password account. Admins always use a password, with two-factor codes on a public server.
 - Only the person who added a recipe, or an admin, can edit or delete it.
+- Uploading pictures and importing from links or files needs approval, which new people have by
+  default. Admins can turn it off for anyone.
+- Recipes with bad language or explicit pictures are hidden until an admin looks at them
+  (step 8). Anyone can report a recipe.
+- Admins can ban people, which also hides their recipes.
 - Every change is kept. Admins can open a recipe's **History**, restore any version (deleted
-  recipes too), or undo everything one person changed since a given time.
+  recipes too), or undo everything one person changed since a given time. Only
+  `manage purge-user` erases for good.
 - Admins manage people, ingredient names and merges.
+- The privacy policy and rules are at `/privacy`. Keep
+  [PrivacyPage.tsx](frontend/src/pages/PrivacyPage.tsx) true when the app changes what it stores
+  or sends.
 
 ## Development
 

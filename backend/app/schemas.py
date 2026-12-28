@@ -23,6 +23,10 @@ class UserOut(ORM):
     is_active: bool = True
     two_factor_enabled: bool = Field(default=False, validation_alias="totp_enabled")
     needs_two_factor: bool = False
+    can_upload: bool = True
+    has_password: bool = True
+    google: bool = False
+    name_flagged: bool = False
 
 
 class LoginIn(BaseModel):
@@ -46,6 +50,7 @@ class UserUpdate(BaseModel):
     is_admin: bool | None = None
     password: NewPassword | None = None
     is_active: bool | None = None
+    can_upload: bool | None = None
     reset_two_factor: bool = False
 
 
@@ -71,6 +76,8 @@ class TwoFactorConfirm(BaseModel):
 class AuthStatus(BaseModel):
     needs_setup: bool
     user: UserOut | None
+    google: bool = False
+    contact: str = ""
 
 
 # --- ingredients ---
@@ -214,6 +221,8 @@ class RecipeSummary(BaseModel):
     tags: list[str]
     ingredient_count: int
     updated_at: datetime
+    created_by: str | None
+    hidden: bool = False
 
 
 class RecipeOut(RecipeSummary):
@@ -221,9 +230,10 @@ class RecipeOut(RecipeSummary):
     prep_minutes: int | None
     cook_minutes: int | None
     source_url: str | None
-    created_by: str | None
     lines: list[RecipeLineOut]
     can_edit: bool = False
+    # why it's hidden, for the author and admins
+    hidden_reason: str | None = None
 
 
 class TagOut(BaseModel):
@@ -358,6 +368,38 @@ class RollbackItem(BaseModel):
     to_version: int | None
     # other people's later changes to this recipe that would also be undone
     also_undoes: list[str]
+
+
+# --- moderation ---
+
+class ReportIn(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+class ReportOut(BaseModel):
+    by: str
+    reason: str
+    at: datetime
+
+
+class QueueRecipe(BaseModel):
+    id: int
+    title: str
+    author: str | None
+    hidden: bool
+    hidden_reason: str | None
+    reports: list[ReportOut]
+
+
+class QueueIngredient(BaseModel):
+    id: int
+    name: str
+    added_by: str | None
+
+
+class Queue(BaseModel):
+    recipes: list[QueueRecipe]
+    ingredients: list[QueueIngredient]
 
 
 # --- export / import ---

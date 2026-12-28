@@ -37,6 +37,23 @@ class Settings:
     # how many proxies in front of the app add to X-Forwarded-For
     proxy_hops: int = 0
     ai: AiSettings = field(default_factory=AiSettings.from_env)
+    # "Sign in with Google" is on when both of these are set
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # the address people use, which Google sends them back to
+    public_url: str = ""
+    # screens text and photos. Without it only the word list is used
+    openai_api_key: str = ""
+    # comma separated, on top of the built-in word list
+    blocked_words: str = ""
+    # shown on the privacy page
+    contact: str = ""
+    # whether people who sign up with Google can add photos before an admin says so
+    new_users_can_upload: bool = True
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret and self.public_url)
 
 
 def _config_database_url() -> str:
@@ -61,6 +78,10 @@ def _flag(name: str, default: bool) -> bool:
     return value in ("1", "true", "yes") if value else default
 
 
+def _text(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def get_settings() -> Settings:
     public = bool(os.environ.get("RENDER"))  # Render sets this itself
     url = (os.environ.get("RECIPE_DATABASE_URL") or os.environ.get("DATABASE_URL")
@@ -73,6 +94,13 @@ def get_settings() -> Settings:
         web_setup=_flag("RECIPE_WEB_SETUP", not public),
         admin_2fa=_flag("RECIPE_ADMIN_2FA", public),
         proxy_hops=int(os.environ.get("RECIPE_PROXY_HOPS", "1" if public else "0")),
+        google_client_id=_text("RECIPE_GOOGLE_CLIENT_ID"),
+        google_client_secret=_text("RECIPE_GOOGLE_CLIENT_SECRET"),
+        public_url=(_text("RECIPE_PUBLIC_URL") or _text("RENDER_EXTERNAL_URL")).rstrip("/"),
+        openai_api_key=_text("RECIPE_OPENAI_API_KEY"),
+        blocked_words=_text("RECIPE_BLOCKED_WORDS"),
+        contact=_text("RECIPE_CONTACT"),
+        new_users_can_upload=_flag("RECIPE_NEW_USERS_CAN_UPLOAD", True),
     )
 
 

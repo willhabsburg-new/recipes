@@ -7,11 +7,19 @@ export interface User {
   two_factor_enabled: boolean;
   /** An admin who has no admin powers until they set up two-factor codes. */
   needs_two_factor: boolean;
+  /** Approved to upload pictures and files. */
+  can_upload: boolean;
+  has_password: boolean;
+  /** Signs in with Google. */
+  google: boolean;
+  name_flagged: boolean;
 }
 
 export interface AuthStatus {
   needs_setup: boolean;
   user: User | null;
+  google: boolean;
+  contact: string;
 }
 
 export interface Ingredient {
@@ -76,6 +84,8 @@ export interface RecipeSummary {
   tags: string[];
   ingredient_count: number;
   updated_at: string;
+  created_by: string | null;
+  hidden: boolean;
 }
 
 export interface Recipe extends RecipeSummary {
@@ -83,9 +93,9 @@ export interface Recipe extends RecipeSummary {
   prep_minutes: number | null;
   cook_minutes: number | null;
   source_url: string | null;
-  created_by: string | null;
   lines: RecipeLine[];
   can_edit: boolean;
+  hidden_reason: string | null;
 }
 
 export interface RecipeInput {
@@ -189,6 +199,18 @@ export interface RollbackItem {
   action: "restore" | "delete";
   to_version: number | null;
   also_undoes: string[];
+}
+
+export interface ModerationQueue {
+  recipes: {
+    id: number;
+    title: string;
+    author: string | null;
+    hidden: boolean;
+    hidden_reason: string | null;
+    reports: { by: string; reason: string; at: string }[];
+  }[];
+  ingredients: { id: number; name: string; added_by: string | null }[];
 }
 
 export interface ImportReport {

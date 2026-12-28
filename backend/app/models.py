@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Table, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Table, Text, UniqueConstraint, true
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,7 +17,10 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # none: signs in with Google only
+    # Google's permanent id for the account; email addresses can change hands
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    can_upload: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     totp_secret: Mapped[str | None] = mapped_column(String(64))
@@ -56,6 +59,8 @@ class Ingredient(Base):
     display_name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str | None] = mapped_column(String(40))
     is_staple: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     aliases: Mapped[list["IngredientAlias"]] = relationship(
@@ -107,6 +112,12 @@ class Recipe(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     # deleting only hides a recipe, so an admin can bring it back
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # waiting for an admin: only they and the author see it. Kept apart from deleting, so the
+    # author can't undo it
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hidden_reason: Mapped[str | None] = mapped_column(String(300))
+    # fingerprint of content an admin approved, so screening doesn't hide the same thing again
+    approved_hash: Mapped[str | None] = mapped_column(String(64))
     # full-text index, maintained by app.services.fts
     search: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
 
@@ -131,6 +142,19 @@ class RecipeIngredient(Base):
 
     recipe: Mapped[Recipe] = relationship(back_populates="lines")
     ingredient: Mapped[Ingredient] = relationship()
+
+
+class Report(Base):
+    """Someone asked an admin to look at a recipe."""
+
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("recipe_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(String(500), default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class RecipePhoto(Base):

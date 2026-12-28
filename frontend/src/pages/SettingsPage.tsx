@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
 import { del, get, patch, post } from "../api/client";
-import { useIsAdmin, useMe } from "../api/hooks";
+import { useIsAdmin, useMe, useModerationQueue } from "../api/hooks";
 import type { User } from "../api/types";
 import { Transfer } from "../components/Transfer";
 import { Button, Card, cx, ErrorNote, Field, IconButton, Input, PageHeader, Toggle } from "../components/ui";
@@ -51,7 +51,7 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <ChangePassword />
+      {me.has_password && <ChangePassword />}
       {me.is_admin && <TwoFactor />}
       {isAdmin && (
         <Card className="p-4">
@@ -61,8 +61,26 @@ export function SettingsPage() {
         </Card>
       )}
       {isAdmin && <Transfer />}
-      {isAdmin && <Family />}
+      {isAdmin && <Review />}
+      {isAdmin && <People />}
+      <p className="text-center text-xs text-muted">
+        <Link to="/privacy" className="underline">Privacy and rules</Link>
+      </p>
     </div>
+  );
+}
+
+function Review() {
+  const queue = useModerationQueue(true);
+  const waiting = queue.data ? queue.data.recipes.length + queue.data.ingredients.length : 0;
+  return (
+    <Card className="p-4">
+      <h2 className="mb-1 font-semibold">Review</h2>
+      <p className="mb-3 text-sm text-muted">Hidden and reported recipes, and ingredient names people have added.</p>
+      <Link to="/moderation" className="text-sm text-accent underline">
+        Open review{waiting > 0 && ` (${waiting} waiting)`}
+      </Link>
+    </Card>
   );
 }
 
@@ -95,7 +113,7 @@ function ChangePassword() {
   );
 }
 
-function Family() {
+function People() {
   const me = useMe();
   const qc = useQueryClient();
   const users = useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/users") });
@@ -118,6 +136,11 @@ function Family() {
     );
   }
 
+  function rename(u: User) {
+    const name = prompt(`Name shown for ${u.email}:`, u.name)?.trim();
+    if (name) run.mutate(() => patch(`/users/${u.id}`, { name }));
+  }
+
   function resetPassword(u: User) {
     const pw = prompt(`New password for ${u.name} (at least 12 characters):`);
     if (pw) run.mutate(() => patch(`/users/${u.id}`, { password: pw }));
@@ -125,8 +148,8 @@ function Family() {
 
   return (
     <Card className="p-4">
-      <h2 className="mb-1 font-semibold">Family members</h2>
-      <p className="mb-3 text-sm text-muted">Everyone can add recipes and change their own. Admins can change any recipe, see its history, manage people and merge ingredients.</p>
+      <h2 className="mb-1 font-semibold">People</h2>
+      <p className="mb-3 text-sm text-muted">Everyone can add recipes and change their own. Turn off uploads to stop someone adding pictures and files. Banning signs them out and hides their recipes.</p>
       <ErrorNote error={run.error} />
       <ul className="mb-4 divide-y divide-border">
         {users.data?.map((u) => (
@@ -134,7 +157,8 @@ function Family() {
             <span className="min-w-0 flex-1">
               <span className="font-medium">{u.name}</span>
               <span className="block text-xs text-muted">
-                {u.email}{!u.is_active && " · disabled"}{u.two_factor_enabled && " · two-factor on"}
+                {u.email}{u.google && " · Google"}{!u.is_active && " · banned"}{u.two_factor_enabled && " · two-factor on"}
+                {u.name_flagged && <span className="text-warn"> · check this name</span>}
               </span>
             </span>
             <Toggle
@@ -142,7 +166,13 @@ function Family() {
               onChange={(v) => u.id !== me.id && run.mutate(() => patch(`/users/${u.id}`, { is_admin: v }))}
               label="Admin"
             />
-            <Button variant="ghost" onClick={() => resetPassword(u)}>Reset password</Button>
+            <Toggle
+              checked={u.can_upload}
+              onChange={(v) => run.mutate(() => patch(`/users/${u.id}`, { can_upload: v }))}
+              label="Uploads"
+            />
+            <Button variant="ghost" onClick={() => rename(u)}>Rename</Button>
+            <Button variant="ghost" onClick={() => resetPassword(u)}>{u.has_password ? "Reset password" : "Set password"}</Button>
             {u.two_factor_enabled && u.id !== me.id && (
               <Button variant="ghost" onClick={() => confirm(`Reset two-factor codes for ${u.name}?`)
                 && run.mutate(() => patch(`/users/${u.id}`, { reset_two_factor: true }))}>
@@ -150,11 +180,18 @@ function Family() {
               </Button>
             )}
             {u.id !== me.id && (
-              <Button variant="ghost" onClick={() => run.mutate(() => patch(`/users/${u.id}`, { is_active: !u.is_active }))}>
-                {u.is_active ? "Disable" : "Enable"}
+              <Button variant="ghost" onClick={() => (!u.is_active || confirm(`Ban ${u.name}? Their recipes will be hidden.`))
+                && run.mutate(() => patch(`/users/${u.id}`, { is_active: !u.is_active }))}>
+                {u.is_active ? "Ban" : "Unban"}
               </Button>
             )}
-            {u.id !== me.id && (
+            {u.id !== me.id && !u.is_active && (
+              <Button variant="ghost" onClick={() => confirm(`Delete every recipe by ${u.name}? You can restore them from history.`)
+                && run.mutate(() => post(`/admin/moderation/users/${u.id}/delete-recipes`))}>
+                Delete their recipes
+              </Button>
+            )}
+            {u.id !== me.id && u.is_active && !u.google && (
               <IconButton icon="trash" label={`Remove ${u.name}`}
                 onClick={() => confirm(`Remove ${u.name}? Their recipes stay.`) && run.mutate(() => del(`/users/${u.id}`))} />
             )}
@@ -171,7 +208,7 @@ function Family() {
         </Field>
         <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
           <Toggle checked={isAdmin} onChange={setIsAdmin} label="Admin" />
-          <Button type="submit" variant="primary" icon="plus" disabled={run.isPending}>Add member</Button>
+          <Button type="submit" variant="primary" icon="plus" disabled={run.isPending}>Add person</Button>
         </div>
       </form>
     </Card>

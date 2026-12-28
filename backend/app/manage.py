@@ -4,6 +4,7 @@
     python -m app.manage setup-app-role   create the restricted role the web app connects as
     python -m app.manage create-admin     add an admin account
     python -m app.manage reset-2fa EMAIL  for a lost phone
+    python -m app.manage purge-user EMAIL permanently erase someone's recipes and photos, and ban them
     python -m app.manage export-sqlite OLD.db OUT.zip
                                           convert the old SQLite database to an import file
 """
@@ -23,6 +24,7 @@ from .db import get_engine, init_engine, session_factory
 from .models import User, UserSession
 from .services import archive, sqlite_export
 from .services.dbsecurity import APP_ROLE, secure
+from .services.purge import purge
 from .setup_db import upgrade
 
 
@@ -67,6 +69,21 @@ def reset_2fa(email: str) -> None:
     print("Two-factor codes reset. They'll be set up again at the next sign-in.")
 
 
+def purge_user(email: str) -> None:
+    with session_factory() as db:
+        user = db.scalar(select(User).where(User.email == email.strip().lower()))
+        if not user:
+            sys.exit("No such user.")
+        if user.is_admin:
+            sys.exit("That's an admin. Remove their admin rights first.")
+        print(f"This permanently erases every recipe and photo added by {user.name} <{user.email}>.")
+        if input("Type their email address to go ahead: ").strip().lower() != user.email:
+            sys.exit("Nothing was changed.")
+        recipes, photos = purge(db, user)
+        db.commit()
+    print(f"Erased {recipes} recipes and {photos} photos. The account is banned.")
+
+
 def export_sqlite(source: str, target: str) -> None:
     data, count, warnings = sqlite_export.convert(Path(source))
     archive.save(Path(target), data)
@@ -78,8 +95,8 @@ def export_sqlite(source: str, target: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.manage", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["migrate", "setup-app-role", "create-admin", "reset-2fa", "export-sqlite"])
-    parser.add_argument("args", nargs="*", help="EMAIL for reset-2fa; OLD.db OUT.zip for export-sqlite")
+    parser.add_argument("command", choices=["migrate", "setup-app-role", "create-admin", "reset-2fa", "purge-user", "export-sqlite"])
+    parser.add_argument("args", nargs="*", help="EMAIL for reset-2fa and purge-user; OLD.db OUT.zip for export-sqlite")
     args = parser.parse_args()
     if args.command == "export-sqlite":  # reads a file: no database server involved
         if len(args.args) != 2:
@@ -97,7 +114,9 @@ def main() -> None:
     elif args.command == "create-admin":
         create_admin()
     elif len(args.args) != 1:
-        parser.error("reset-2fa needs an email address")
+        parser.error(f"{args.command} needs an email address")
+    elif args.command == "purge-user":
+        purge_user(args.args[0])
     else:
         reset_2fa(args.args[0])
 

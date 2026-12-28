@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, del, get, post, put } from "../api/client";
-import { useUnits } from "../api/hooks";
+import { useCanUpload, useUnits } from "../api/hooks";
 import type { ImportDraft, Ingredient, ParsedLine, Recipe, RecipeInput } from "../api/types";
 import { Icon } from "../components/Icon";
 import { IngredientInput } from "../components/IngredientInput";
@@ -90,6 +90,7 @@ export function RecipeEditPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const units = useUnits();
+  const canUpload = useCanUpload();
   // a recipe handed over by the Import page, to review before saving
   const location = useLocation();
   const draft = editing ? undefined : (location.state as { draft?: ImportDraft } | null)?.draft;
@@ -397,7 +398,7 @@ export function RecipeEditPage() {
         </Card>
 
         <Card className="space-y-4 p-4">
-          <Field label="Photo">
+          {canUpload && <Field label="Photo">
             <div className="flex items-center gap-3">
               {previewUrl ? (
                 <img src={previewUrl} alt="" className="size-20 rounded-xl object-cover" />
@@ -417,7 +418,7 @@ export function RecipeEditPage() {
                 )}
               </div>
             </div>
-          </Field>
+          </Field>}
           <Field label="Source link">
             <Input type="url" inputMode="url" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)}
               placeholder="https://…" autoCapitalize="none" />

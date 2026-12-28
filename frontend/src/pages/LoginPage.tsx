@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { post } from "../api/client";
+import { useAuth } from "../api/hooks";
 import { Button, ErrorNote, Field, Input } from "../components/ui";
 import { clearOfflineData } from "../lib/offline";
 
@@ -18,8 +20,18 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
   );
 }
 
+// the codes /api/auth/google/callback sends back
+const SIGN_IN_PROBLEMS: Record<string, string> = {
+  failed: "Google sign-in didn't work. Try again.",
+  banned: "This account has been banned.",
+  password: "Sign in with your password for this account.",
+};
+
 export function LoginPage() {
   const qc = useQueryClient();
+  const auth = useAuth();
+  const [params] = useSearchParams();
+  const problem = SIGN_IN_PROBLEMS[params.get("signin") ?? ""];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -41,7 +53,19 @@ export function LoginPage() {
   }
 
   return (
-    <AuthShell title="Will's Recipes" subtitle="Sign in to your family's recipes">
+    <AuthShell title="Will's Recipes" subtitle="A community recipe collection">
+      {auth.data?.google && (
+        <div className="mb-5 space-y-3">
+          {problem && <ErrorNote error={problem} />}
+          <Button variant="primary" className="w-full" onClick={async () => {
+            await clearOfflineData(); // someone else may have used this device
+            window.location.assign("/api/auth/google/start");
+          }}>
+            Sign in with Google
+          </Button>
+          <p className="text-center text-xs text-muted">or with a password</p>
+        </div>
+      )}
       <form onSubmit={submit} className="space-y-4">
         <Field label="Email">
           <Input type="text" inputMode="email" autoComplete="username" autoCapitalize="none" required
@@ -62,6 +86,9 @@ export function LoginPage() {
           Sign in
         </Button>
       </form>
+      <p className="mt-6 text-center text-xs text-muted">
+        <Link to="/privacy" className="underline">Privacy and rules</Link>
+      </p>
     </AuthShell>
   );
 }
@@ -77,7 +104,7 @@ export function SetupPage() {
   });
 
   return (
-    <AuthShell title="Welcome to Will's Recipes" subtitle="Create the first account. You can add family members afterwards.">
+    <AuthShell title="Welcome to Will's Recipes" subtitle="Create the first account. You can add more people afterwards.">
       <form onSubmit={(e) => { e.preventDefault(); setup.mutate(); }} className="space-y-4">
         <Field label="Your name">
           <Input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />

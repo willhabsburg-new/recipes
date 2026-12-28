@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import (
@@ -8,12 +8,13 @@ from ..auth import (
 )
 from ..config import Settings, app_settings
 from ..db import get_db
-from ..models import User
+from ..models import Recipe, User, utcnow
 from ..schemas import (
     AuthStatus, LoginIn, PasswordChange, SetupIn, TwoFactorConfirm, TwoFactorStart, TwoFactorStartOut,
     UserCreate, UserOut, UserUpdate,
 )
 from ..services import totp
+from ..services.moderation import BANNED, bad_words
 
 router = APIRouter(tags=["auth"])
 
@@ -27,6 +28,9 @@ def _email(s: str) -> str:
 def _user_out(user: User, settings: Settings) -> UserOut:
     out = UserOut.model_validate(user)
     out.needs_two_factor = settings.admin_2fa and user.is_admin and not user.totp_enabled
+    out.has_password = user.password_hash is not None
+    out.google = user.google_sub is not None
+    out.name_flagged = bool(bad_words(user.name, settings))
     return out
 
 
@@ -43,7 +47,7 @@ def auth_status(request: Request, db: Session = Depends(get_db), settings: Setti
             user = _user_out(current_user(request, db), settings)
         except HTTPException:
             pass
-    return AuthStatus(needs_setup=needs_setup, user=user)
+    return AuthStatus(needs_setup=needs_setup, user=user, google=settings.google_enabled, contact=settings.contact)
 
 
 @router.post("/auth/setup", response_model=UserOut, status_code=201)
@@ -162,6 +166,11 @@ def update_user(user_id: int, body: UserUpdate, request: Request, admin: User = 
     own = user.id == admin.id
     if body.name is not None:
         user.name = body.name.strip()
+    if body.is_admin and not (user.password_hash or body.password):
+        # Google sign-in is refused for admins, so they need another way in
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Set a password for them first: admins sign in with one")
+    if body.can_upload is not None:
+        user.can_upload = body.can_upload
     if body.is_admin is not None:
         if own and not body.is_admin:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't remove your own admin rights")
@@ -170,6 +179,13 @@ def update_user(user_id: int, body: UserUpdate, request: Request, admin: User = 
         if own and not body.is_active:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't disable yourself")
         user.is_active = body.is_active
+        # banning takes their recipes off the site; unbanning brings those back
+        if body.is_active:
+            db.execute(update(Recipe).where(Recipe.created_by == user.id, Recipe.hidden_reason == BANNED)
+                       .values(hidden_at=None, hidden_reason=None, updated_at=Recipe.updated_at))
+        else:
+            db.execute(update(Recipe).where(Recipe.created_by == user.id, Recipe.hidden_at.is_(None))
+                       .values(hidden_at=utcnow(), hidden_reason=BANNED, updated_at=Recipe.updated_at))
     if body.password:
         user.password_hash = hash_password(body.password)
     if body.reset_two_factor:
@@ -187,5 +203,8 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such user")
+    if user.google_sub or not user.is_active:
+        # a removed account could simply sign up again
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ban them instead, or they could sign up again")
     db.delete(user)
     db.commit()

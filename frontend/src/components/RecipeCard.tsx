@@ -31,6 +31,8 @@ export function RecipeCard({ recipe, children }: { recipe: RecipeSummary; childr
             </span>
           ) : null}
           <span>{recipe.ingredient_count} ingredients</span>
+          {recipe.created_by && <span>by {recipe.created_by}</span>}
+          {recipe.hidden && <span className="text-warn">Hidden</span>}
           {recipe.tags.slice(0, 3).map((t) => (
             <span key={t} className="rounded-md bg-surface-2 px-1.5 py-0.5">
               {t}

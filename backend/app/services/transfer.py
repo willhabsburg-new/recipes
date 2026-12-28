@@ -33,7 +33,7 @@ def export(db: Session) -> bytes:
                              .order_by(Ingredient.display_name)).all()
     recipes, pictures = [], {}
     emails = dict(db.execute(select(User.id, User.email)).all())
-    stmt = (select(Recipe).where(Recipe.deleted_at.is_(None)).order_by(Recipe.id)
+    stmt = (select(Recipe).where(Recipe.deleted_at.is_(None), Recipe.hidden_at.is_(None)).order_by(Recipe.id)
             .options(selectinload(Recipe.lines).selectinload(RecipeIngredient.ingredient), selectinload(Recipe.tags)))
     for r in db.scalars(stmt):
         photo = None

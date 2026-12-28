@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { Link, useParams } from "react-router-dom";
 
-import { get } from "../api/client";
+import { get, post } from "../api/client";
 import { useIsAdmin } from "../api/hooks";
 import type { Recipe } from "../api/types";
 import { Icon } from "../components/Icon";
@@ -45,6 +45,7 @@ export function RecipeViewPage() {
   const [cooking, setCooking] = useState(false);
   useWakeLock(cooking);
   const isAdmin = useIsAdmin();
+  const report = useMutation({ mutationFn: (reason: string) => post(`/recipes/${id}/report`, { reason }) });
 
   useEffect(() => {
     if (recipe.data) setServings(recipe.data.servings);
@@ -91,7 +92,14 @@ export function RecipeViewPage() {
       )}
 
       <h1 className="text-3xl font-bold tracking-tight">{r.title}</h1>
+      {r.created_by && <p className="mt-1 text-sm text-muted">Added by {r.created_by}</p>}
       {r.description && <p className="mt-2 text-muted">{r.description}</p>}
+      {r.hidden && (
+        <p className="mt-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn">
+          Only you and the site's admins can see this until it has been reviewed.
+          {r.hidden_reason && ` ${r.hidden_reason}.`}
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
         {r.prep_minutes ? <span>Prep {formatMinutes(r.prep_minutes)}</span> : null}
@@ -172,7 +180,15 @@ export function RecipeViewPage() {
               Original recipe <Icon name="external" className="size-3.5" />
             </a>
           )}
-          {r.created_by && <p className="mt-4 text-xs text-muted">Added by {r.created_by}</p>}
+          <div className="mt-4">
+            <Button variant="ghost" icon="alert" disabled={report.isPending || report.isSuccess} onClick={() => {
+              const reason = prompt("What's wrong with this recipe?");
+              if (reason !== null) report.mutate(reason);
+            }}>
+              {report.isSuccess ? "Reported. Thank you." : "Report"}
+            </Button>
+            <ErrorNote error={report.error} />
+          </div>
         </section>
       </div>
     </article>

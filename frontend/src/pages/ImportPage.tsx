@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api, get, post } from "../api/client";
+import { useCanUpload } from "../api/hooks";
 import type { ImportDraft, ImportStatus } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Button, Card, cx, ErrorNote, Input, PageHeader, Spinner, Textarea } from "../components/ui";
@@ -17,7 +18,10 @@ const TABS: { id: Source; label: string }[] = [
 
 export function ImportPage() {
   const navigate = useNavigate();
-  const [source, setSource] = useState<Source>("link");
+  const canUpload = useCanUpload();
+  // links and files are for approved people; anyone can paste text
+  const tabs = canUpload ? TABS : TABS.filter((t) => t.id === "text");
+  const [source, setSource] = useState<Source>(canUpload ? "link" : "text");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
@@ -50,7 +54,7 @@ export function ImportPage() {
       </PageHeader>
 
       <div className="mb-4 inline-flex rounded-xl bg-surface-2 p-1" role="tablist">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             role="tab"

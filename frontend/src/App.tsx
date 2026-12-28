@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuth } from "./api/hooks";
 import { Icon, type IconName } from "./components/Icon";
@@ -7,6 +7,8 @@ import { cx, ErrorNote, Loading } from "./components/ui";
 import { ImportPage } from "./pages/ImportPage";
 import { IngredientsPage } from "./pages/IngredientsPage";
 import { LoginPage, SetupPage } from "./pages/LoginPage";
+import { ModerationPage } from "./pages/ModerationPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import { RecipeListPage } from "./pages/RecipeListPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -27,7 +29,10 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
 
 export default function App() {
   const auth = useAuth();
+  const { pathname } = useLocation();
 
+  // readable without signing in
+  if (pathname === "/privacy") return <PrivacyPage />;
   if (auth.isPending) return <Loading />;
   if (auth.error) {
     return (
@@ -78,6 +83,7 @@ export default function App() {
             <Route path="/recipes/:id" element={<RecipeViewPage />} />
             <Route path="/recipes/:id/edit" element={<RecipeEditPage />} />
             <Route path="/ingredients" element={<IngredientsPage />} />
+            <Route path="/moderation" element={<ModerationPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/history/:id" element={<RecipeHistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />

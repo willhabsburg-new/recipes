@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: "Will's Recipes",
         short_name: "Will's Recipes",
-        description: "Family recipes, searchable by what's in the kitchen",
+        description: "Community recipes, searchable by what's in the kitchen",
         theme_color: "#16181d",
         background_color: "#16181d",
         display: "standalone",

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
 from .db import get_db, init_engine
-from .routers import auth, history, imports, ingredients, recipes, search, transfer
+from .routers import auth, google, history, imports, ingredients, moderation, recipes, search, transfer
 from .security import SecurityMiddleware
 from .services.matcher import matcher
 from .setup_db import check_current, upgrade
@@ -35,8 +35,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Will's Recipes", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.add_middleware(SecurityMiddleware, https=settings.cookie_secure)
-    for r in (auth.router, history.router, imports.router, ingredients.router, recipes.router, search.router,
-              transfer.router):
+    for r in (auth.router, google.router, history.router, imports.router, ingredients.router, moderation.router,
+              recipes.router, search.router, transfer.router):
         app.include_router(r, prefix="/api")
 
     @app.api_route("/api/health", methods=["GET", "HEAD"], include_in_schema=False)

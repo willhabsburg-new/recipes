@@ -30,6 +30,15 @@ services:
         value: "false"
       - key: RECIPE_ADMIN_2FA
         value: "true"
+      # Sign in with Google, screening and the privacy page's contact. See DEPLOY.md
+      - key: RECIPE_GOOGLE_CLIENT_ID
+        sync: false
+      - key: RECIPE_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: RECIPE_OPENAI_API_KEY
+        sync: false
+      - key: RECIPE_CONTACT
+        sync: false
       # proxies that add to X-Forwarded-For. Check after the first deploy (DEPLOY.md)
       - key: RECIPE_PROXY_HOPS
         value: "1"
